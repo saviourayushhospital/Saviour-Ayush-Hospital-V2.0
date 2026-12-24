@@ -76,3 +76,90 @@ body{background:linear-gradient(135deg,#fcfafd 0%,#f8f5fa 100%);color:var(--ink)
 .whatsapp-after-save .field select{min-height:44px}
 @media(max-width:720px){.whatsapp-after-save{padding:12px}.registration-subhead{padding-top:12px}}
 .whatsapp-after-save .check-field input{width:16px;min-height:16px;flex:0 0 16px;margin:0}
+
+
+/* V2.2.0 — calm, professional teal and sage identity */
+:root{--ink:#20312e;--muted:#667874;--green:#236b60;--green2:#174f48;--mint:#e8f3ef;--paper:#f5f8f6;--white:#fff;--line:#dfe9e4;--amber:#9a7651;--amber-bg:#f5efe8;--red:#a44747;--shadow:0 12px 32px rgba(31,74,64,.075);--gold:#9a7651;--purple:#236b60}
+html,body{background:#f5f8f6;color:var(--ink)}
+body{background:radial-gradient(ellipse at 12% 2%,rgba(206,229,219,.42),transparent 32%),radial-gradient(ellipse at 96% 88%,rgba(225,237,230,.55),transparent 30%),linear-gradient(135deg,#f7faf8 0%,#f1f6f3 100%)}
+.auth-screen{background:radial-gradient(circle at 12% 8%,#deeee7 0,transparent 36%),radial-gradient(circle at 90% 82%,#e8f0eb 0,transparent 34%),#f5f8f6}
+.brand-mark{background:linear-gradient(145deg,#2a766a 0%,#174f48 82%);border:1px solid rgba(255,255,255,.35);box-shadow:0 9px 24px rgba(23,79,72,.16)}
+.brand-mark:after{display:none}
+.eyebrow{color:#3e7a6e}
+.btn-primary{background:linear-gradient(135deg,#2b796d,#1e5d54);color:#fff;box-shadow:0 5px 14px rgba(30,93,84,.14)}
+.btn-primary:hover{background:linear-gradient(135deg,#236b60,#174f48)}
+.btn-secondary{background:#e8f3ef;color:#205f55;border:1px solid #d4e7de}
+.btn-outline{background:#fff;color:#286b60;border:1px solid #d4e3dc}
+.btn-danger{background:#fff2f0;color:#9b4141;border:1px solid #f0d7d3}
+.nav-item:hover,.nav-item.active{background:#e8f3ef;color:#1d6257;box-shadow:inset 3px 0 0 #3c8b7b}
+.avatar,.stat-icon,.quick-icon{background:#e8f3ef;color:#236b60}
+.stat-card,.panel,.auth-card,.modal-card{border-color:#dfe9e4;box-shadow:var(--shadow)}
+.stat-card{border-top:2px solid rgba(61,139,123,.5)}
+.patient-card{border-color:#dfe9e4;background:#fff}
+.patient-card:hover{border-color:#a9cec0;box-shadow:0 5px 18px rgba(31,90,76,.07)}
+.field label{color:#3c5751}
+.field input:focus,.field select:focus,.field textarea:focus,.search-input:focus{border-color:#67a99a;box-shadow:0 0 0 3px #e5f2ed}
+.privacy-dot{background:#3b8a78}
+.message-preview{border-color:#d7e8e0;background:#f3f8f5;color:#34564e}
+.pill.completed{background:#e7f3ed;color:#246a53}
+.event-date{color:#2e7569}
+.bar-track{background:#e7efeb}.bar-fill{background:linear-gradient(90deg,#277568,#83b6a5)}
+.toast{background:#194f48}.bottom-item.active{color:#21685d}.bottom-item.active span{background:#e8f3ef}
+.registration-panel{border-top:3px solid #4b9586}
+.registration-form .field input,.registration-form .field select{background:#fff;border-color:#dce8e2}
+.registration-form .field input:focus,.registration-form .field select:focus{border-color:#67a99a;box-shadow:0 0 0 3px #e5f2ed}
+.required-mark{color:#c05c52}
+.auth-screen:before{content:"";position:absolute;inset:0;pointer-events:none;background-image:radial-gradient(rgba(42,118,106,.045) 1px,transparent 1px);background-size:22px 22px;mask-image:linear-gradient(to bottom,black,transparent 70%)}
+.side-brand{border-bottom:1px solid #e2ebe6}
+.panel-head h2,.stat-top,.topbar-title strong{color:#203b35}
+.event-row,.task-row{border-color:#e6eee9}
+.whatsapp-after-save{border-color:#d6e8e0;background:linear-gradient(135deg,#f4faf7,#fff)}
+.whatsapp-heading strong{color:#204d44}
+.whatsapp-mark{background:#e5f2ec;color:#216b5f}
+.whatsapp-after-save .check-field input{accent-color:#236b60}
+.registration-subhead h3{color:#31584f}
+.registration-subhead h3 span{background:#eaf3ee;color:#5d766d}
+.treatment-hero{display:flex;align-items:center;gap:22px;padding:26px;border-radius:20px;background:linear-gradient(115deg,#174f48,#2d7c6f);color:#fff;box-shadow:0 14px 34px rgba(23,79,72,.12);margin-bottom:22px;position:relative;overflow:hidden}
+.treatment-hero:after{content:"";position:absolute;width:260px;height:260px;border:1px solid rgba(255,255,255,.12);border-radius:50%;right:-70px;top:-105px;box-shadow:0 0 0 28px rgba(255,255,255,.035),0 0 0 56px rgba(255,255,255,.025)}
+.treatment-hero-mark{width:66px;height:66px;flex:0 0 66px;border:1px solid rgba(255,255,255,.35);border-radius:19px;display:grid;place-items:center;font-family:Georgia,serif;font-size:27px;font-weight:700;background:rgba(255,255,255,.1)}
+.treatment-hero .eyebrow{color:#c7e6da}.treatment-hero h2{font-size:clamp(20px,3vw,29px);margin:4px 0 7px;color:#fff}.treatment-hero p:last-child{max-width:650px;color:rgba(255,255,255,.86);font-size:13px;line-height:1.65;margin:0}
+.treatment-section{margin:22px 0}.section-heading{margin:0 0 13px}.section-heading h2{margin:0;font-size:18px}.section-heading p{margin:4px 0 0;font-size:12px;color:var(--muted)}
+.treatment-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.treatment-card{background:#fff;border:1px solid #dfe9e4;border-radius:16px;padding:17px;box-shadow:0 7px 20px rgba(33,80,68,.045);min-width:0;display:flex;flex-direction:column;gap:8px}
+.treatment-card.is-featured{border-top:3px solid #3d8c7b}
+.treatment-card-top{display:flex;justify-content:space-between;align-items:center}
+.treatment-symbol{width:34px;height:34px;border-radius:11px;background:#e8f3ef;color:#286e62;display:grid;place-items:center;font-size:19px}
+.treatment-featured-label{font-size:10px;font-weight:750;letter-spacing:.03em;color:#2f786a;background:#eaf4ef;border-radius:99px;padding:5px 8px}
+.treatment-category{font-size:10px;text-transform:uppercase;letter-spacing:.08em;font-weight:750;color:#548477;margin:3px 0 0}
+.treatment-card h3{font-size:16px;line-height:1.35;color:#203b35;margin:0}
+.treatment-card>p:not(.treatment-category){font-size:12px;line-height:1.65;color:#687b74;margin:0;flex:1}
+.treatment-meta{display:flex;gap:7px;flex-wrap:wrap}.treatment-meta span{font-size:10px;color:#527168;background:#f0f6f3;border-radius:8px;padding:5px 8px}
+.treatment-actions{display:flex;gap:7px;margin-top:5px;flex-wrap:wrap}
+.treatment-disclaimer{font-size:11px;color:#74847e;line-height:1.6;margin:16px 2px 24px}
+.treatment-feature-panel{margin-top:18px}
+@media(max-width:900px){.treatment-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:720px){.treatment-hero{padding:18px;align-items:flex-start;gap:13px}.treatment-hero-mark{width:48px;height:48px;flex-basis:48px;border-radius:14px;font-size:20px}.treatment-grid{grid-template-columns:1fr}.treatment-card{padding:15px}}
+
+
+/* V2.2.0 brand finish: calm teal, sage and warm white. */
+:root{--ink:#203b35;--muted:#687c74;--green:#236b60;--green2:#174f48;--mint:#e8f3ef;--paper:#f5f8f6;--white:#fff;--line:#dfe9e4;--amber:#94621f;--amber-bg:#fff5e4;--red:#a13d3d;--shadow:0 12px 34px rgba(31,77,65,.075)}
+body{background:linear-gradient(135deg,#f8fbf9 0%,#f0f6f2 100%);color:var(--ink)}
+.brand-mark{background:linear-gradient(145deg,#347f71,#174f48);box-shadow:0 8px 20px rgba(35,107,96,.2)}
+.brand-mark.small{background:linear-gradient(145deg,#347f71,#174f48)}
+.btn-primary{background:var(--green);color:#fff}.btn-primary:hover{background:var(--green2)}
+.btn-secondary{background:var(--mint);color:var(--green)}
+.btn-outline{background:#fff;color:var(--green);border:1px solid #cfe0d8}
+.field input,.field select,.field textarea,.search-input{border-color:#d8e5de}
+.field input:focus,.field select:focus,.field textarea:focus,.search-input:focus{border-color:#67a99a;box-shadow:0 0 0 3px #e5f2ed}
+.field label{color:#35574e}
+.message-preview{border-color:#d7e8e0;background:#f3f8f5;color:#34564e}
+.notice:not(.warning){background:#edf5f0;color:#315d51}
+.quick-action:hover{border-color:#a6cbbc;background:#f8fcf9}
+.auth-screen{background:radial-gradient(circle at 15% 5%,#dceee6 0,transparent 34%),linear-gradient(135deg,#f8fbf9,#eef5f1)}
+.toast{background:#194f48}
+.bottom-item.active{color:#21685d}.bottom-item.active span{background:#e8f3ef}
+@media(max-width:720px){.bottom-nav{grid-template-columns:repeat(5,minmax(0,1fr))}}
+
+.treatment-prices{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:2px}
+.treatment-actual-price{font-size:12px;color:#83918b;text-decoration:line-through}
+.treatment-offer-price{font-size:15px;font-weight:850;color:#1c6659;background:#e9f4ee;border:1px solid #d4e8dd;border-radius:9px;padding:6px 9px}

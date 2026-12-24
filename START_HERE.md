@@ -1,77 +1,72 @@
-# Start here — Saviour Ayush Hospital V2.1.1
+# Start here — Saviour Ayush Hospitals V2.2.0
 
-This replacement repository is based on your uploaded V2.0.1 source. It keeps **Cloudflare Workers + D1 as the primary deployment** and retains **Koyeb + MongoDB as an optional independent deployment**. Preparing this ZIP does not change your running Worker, D1 database or GitHub repository.
+This is one consolidated **small-clinic reception release**. It combines the requested patient-form, WhatsApp, treatments, staff-visibility and visual updates in one version. It is not a set of V2.2–V2.6 releases.
 
-## What changed in V2.1.1
+## What is new in V2.2.0
 
-| Area | V2.1.1 change |
+| Area | Change |
 |---|---|
-| Patients | Mobile-first lookup; separate profiles for family members sharing a phone |
-| Patient details | Simple profile with edit, visit history, archive, restore and administrator-only permanent deletion |
-| Visits | Existing visit register and visit editing retained; patient contact edits stay consistent across linked visits and appointments |
-| WhatsApp | Editable composer; add, edit, duplicate and archive templates; preview, copy and open WhatsApp manually |
-| Branches | Separate Google Maps directions and Google review links per branch |
-| Reviews | Google review request template using `{reviewLink}` |
-| Campaigns | Archived profiles are excluded from promotional recipient lists |
-| Reports | Archived profiles are excluded from active profile and opt-in totals |
-| Hosting | Cloudflare remains primary; Koyeb remains optional and has matching app/API changes |
+| Add Patient | Patient name now appears before mobile number; the five required fields remain simple; area/city and reception note remain optional. |
+| WhatsApp | Adds an **After your visit** message written to feel warm when a patient reads it at home. The composer remains editable and the staff member sends manually in WhatsApp. |
+| Message selection | Treatment enquiries and appointments select a more relevant default message when the purpose is changed. |
+| Treatments & services | New staff-facing treatment list, featured service cards on the dashboard, and admin controls to add, edit, highlight, archive and restore entries. |
+| Administration | Campaigns, media, reports and settings are admin-only in the navigation and protected at the API route level. |
+| Staff workflow | Staff keep the reception essentials: dashboard, patient registration, patient directory, visit register, follow-ups, appointments/calendar, treatments, reception diary and WhatsApp templates. |
+| Branding | Updated to a calm teal/sage/white theme with a soft background; purple and gold are no longer the main palette. |
+| Hosting | Cloudflare Workers + D1 remains primary. Koyeb + MongoDB remains an independent optional deployment. |
 
-The app does not automatically send WhatsApp messages. Staff review the message and press Send inside WhatsApp. This remains a reception/enquiry tool, not a clinical medical record.
+## Important: treatment list defaults
 
-## Upgrade your existing Cloudflare test version
+The project now includes the 18 treatment names and actual/discount prices transcribed from the latest Saviour Ayush Hospital price-list poster in your saved files. The administrator should verify that these prices are still current before staff quote them. Descriptions are neutral summaries; edit them to match the clinic’s approved wording. Remove or archive anything no longer offered.
 
-**Important: make a backup first.** Your running Cloudflare test app and database are not modified by this ZIP.
+For an easy-to-read copy of the names and prices, see **TREATMENTS-PRICE-REFERENCE.md**.
 
-1. Sign in to your current Cloudflare test app as administrator.
-2. Open Settings and download **Full JSON backup**. Keep it private; it contains patient information and password hashes.
-3. Confirm your current D1 database is `saviour-reception-db-v2` and that V2.0.1 migration `0003_visit_edit_archive.sql` has already been applied.
-4. Apply this one-time migration to the existing D1 database **before deploying the new code**. In a terminal, run:
+## Upgrade your existing Cloudflare test deployment
 
-   ```bash
-   npm run db:migrate:v4
-   ```
+**No new D1 SQL migration is required for V2.2.0.** The treatment list is saved in the existing `settings` table. The new "After your visit" WhatsApp template is added safely the first time the message list is requested, without deleting or replacing existing templates.
 
-   Or open Cloudflare Dashboard → D1 → `saviour-reception-db-v2` → Console, paste the contents of `migrations/0004_professional_patient_messages.sql`, and run it once.
+1. Sign in to the current app as administrator.
+2. Open Settings and download **Full JSON backup**. Keep it private; it contains patient data and password hashes.
+3. Keep your existing Cloudflare Worker and D1 database. Do not change the values already connected to your test deployment.
+4. Replace the repository files with all files from this V2.2.0 project, preserving the same folder structure. Commit and push to the GitHub branch connected to Cloudflare.
+5. Wait until Cloudflare reports a successful deployment.
+6. Open the app and hard-refresh with `Ctrl + Shift + R`. If the app is installed as a PWA, close and reopen it after the refresh so the V2.2.0 service-worker cache is used.
+7. Sign in as administrator, open **Treatments & services**, and verify the 18 treatment names and actual/offer prices against the current clinic price list before staff quote them.
+8. Test with fictional patient details before using real patient data.
 
-5. Replace the files in your connected GitHub repository with this V2.1.1 project and commit to the deployment branch. Cloudflare Pages/Workers integration should deploy the updated files according to your existing setup.
-6. Test with fictional records before entering real patient information. Use the checklist below.
+### Keep these existing settings
 
-**Do not run `schema.sql` on your existing database. Do not rerun migrations 0002 or 0003. Run migration 0004 exactly once only.** For a completely new D1 database, run `schema.sql` once instead; do not run migration 0004 after the new schema.
-
-## Preserve these Cloudflare settings
-
-| Setting | Existing value / action |
+| Setting | Action |
 |---|---|
-| Worker name | `saviour-ayush-hospital-v2-0` — keep |
-| D1 database | `saviour-reception-db-v2` — keep |
-| D1 database ID | `a1608731-5090-4f17-9f74-a1d6700fa675` — keep |
-| `JWT_SECRET` | Keep the existing secret; never commit it |
-| `SETUP_KEY` | Keep the existing secret; never commit it |
-| Cloudflare R2 | Optional; this project does not require it for patient registration or WhatsApp handoff |
+| Worker name | Keep the current Worker name. |
+| D1 binding/database name/ID | Keep the existing V2 database and ID in `wrangler.toml`. |
+| `JWT_SECRET` | Keep the existing Worker secret. Never commit it. |
+| `SETUP_KEY` | Keep the existing Worker secret. Never commit it. |
+| Existing data | Do not run `schema.sql` against the existing database. Do not rerun migrations 0002, 0003 or 0004. |
+| R2 | Optional. The app works without R2; object-storage backups and media uploads remain unavailable until the bindings are configured. |
 
-Cloudflare D1 and Koyeb MongoDB are separate databases and do not sync writes. Use one active clinic URL at a time. Do not let staff register patients in both deployments.
+## Staff access
 
-## Google Maps and Google review setup
+Staff can use the reception essentials listed above. Campaigns, Media library, Reports and Settings are admin-only. Admin-only API routes also reject staff access; hiding a menu item alone is not the security boundary. The administrator continues to manage staff accounts, branches, message templates, treatment entries and backup/export functions.
 
-For each branch, open Settings and paste that branch's Google Maps directions link and Google review link. You can obtain a review link from the relevant Google Business Profile. These are ordinary HTTPS links; a Google Maps API key is not required for this link-based workflow. The review request asks for honest feedback and does not offer an incentive or ask only for positive reviews.
+## WhatsApp and patient experience
 
-## Pre-use test checklist
+The **After your visit** message is a warm thank-you that says the clinic hopes the visitor reached home comfortably, thanks them for choosing the clinic, and gives a simple way to contact reception with questions. The text can be edited in the composer. The app does not send automatically: it opens WhatsApp with the prepared text, and staff must review and tap Send there. Configure each branch's real reception phone, address, Maps link and review link under Settings before using those placeholders in messages.
 
-- [ ] Log in as administrator and as a staff account.
-- [ ] Add a fictional patient using a mobile number.
-- [ ] Add another family member with the same number; confirm the profiles remain separate.
-- [ ] Edit a patient profile and confirm linked visits and appointments show the updated contact details.
-- [ ] Archive and restore a test profile; confirm its visit history returns.
-- [ ] Test permanent deletion only with a disposable test profile and exact-name confirmation.
-- [ ] Add, edit, duplicate and archive a WhatsApp template.
-- [ ] Edit a message in the composer, copy it, and open the WhatsApp handoff. Confirm staff still press Send manually.
-- [ ] Save different Maps and review links for both branches and test each link.
-- [ ] Download a new full JSON backup and confirm you can restore it to a separate test database.
+## First-use checklist
 
-Run `npm run check` for JavaScript syntax checks. These checks do not replace testing against your actual Cloudflare D1 and Koyeb MongoDB environments.
+- [ ] Sign in as administrator and confirm admin-only navigation is visible.
+- [ ] Sign in using a staff account and confirm Campaigns, Media library, Reports and Settings are not visible.
+- [ ] Add a fictional patient and confirm the order is **Patient name**, then **Mobile number**.
+- [ ] Enter a phone number already used by a fictional family member; choose the correct profile or create a separate person.
+- [ ] Change purpose to Treatment Enquiry and Appointment; confirm a relevant message template is selected.
+- [ ] Save a fictional patient with WhatsApp enabled; confirm the editable composer opens.
+- [ ] Check the After your visit text; open WhatsApp only to a test number you control and do not send to a real patient during testing.
+- [ ] Open Treatments & services; verify the 18 services and prices; update or archive any item that has changed.
+- [ ] Confirm the dashboard shows featured services.
+- [ ] Confirm both branch Maps/review links and phone numbers in Settings.
+- [ ] Download a new full JSON backup and keep it private.
 
-## V2.1.1 add-patient update
+## Checks run for this package
 
-If you are already running V2.1.0, this is a frontend and API patch. Replace the changed files from the V2.1.1 patch ZIP in their matching folders and redeploy. **No additional D1 SQL migration is required**: `patient_location` and `short_note` already exist in the V2 schema, and migration 0004 remains the one-time V2.1.0 migration you already applied.
-
-The Add Patient form now includes optional Area / city and Reception note fields. WhatsApp preparation is enabled by default and lets reception choose a saved template; after saving, an editable message composer opens. Staff still review the message, click Open WhatsApp, and press Send manually.
+JavaScript syntax checks are included in `npm run check`. A successful syntax check does not prove the live Cloudflare Worker, D1 queries, WhatsApp handoff or Koyeb deployment have been integration-tested. Test those in your own deployment before entering real patient data.

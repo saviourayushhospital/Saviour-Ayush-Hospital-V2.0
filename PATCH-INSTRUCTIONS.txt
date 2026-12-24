@@ -1,34 +1,16 @@
-Saviour Ayush Hospital V2.1.1 — Add Patient Patch
+Saviour Ayush Hospitals V2.2.0 — Full replacement repository
 
-Apply this patch to your existing V2.1.0 repository by extracting it and replacing files at the same paths.
-Do not delete other repository files.
+Use this as a full repository replacement in the SAME GitHub repository. It is not a small patch ZIP.
 
-Changed files:
-- public/app.js
-- public/styles.css
-- public/sw.js
-- src/index.js
-- koyeb/server.js
-- package.json
-- VERSION
-- wrangler.toml
-- README.md
-- START_HERE.md
-- CHANGELOG.md
+Cloudflare existing V2.1.1 test deployment:
+1. Download a private Full JSON backup from the existing app.
+2. Replace all repository files with this project, keeping the same folder structure.
+3. Keep the existing Worker name, D1 database name/ID, JWT_SECRET and SETUP_KEY.
+4. Do NOT run schema.sql or migrations 0002, 0003 or 0004 again.
+5. No new D1 migration is required. Treatments use the existing settings table. The After your visit template is inserted safely if missing when messages are loaded.
+6. Commit and push to the same branch. After deployment, hard-refresh with Ctrl+Shift+R and reopen the PWA if installed.
+7. Verify the 18 treatment names and actual/discount prices against the current clinic price list before staff quote them; update them in Treatments & services if anything has changed.
 
-No new D1 migration is required for this patch. It uses the existing patient_location and short_note columns from the V2 schema. Do not rerun migration 0004.
+Staff navigation: dashboard, add patient, patient directory, visit register, follow-ups, calendar, treatments, reception diary and WhatsApp messages. Campaigns, Media library, Reports and Settings are admin-only; API routes are protected as well.
 
-After replacing files:
-1. Commit and push the changes to your existing GitHub deployment branch.
-2. Wait for the Cloudflare deployment to report success.
-3. Open the app and press Ctrl+Shift+R (or clear the app's site cache) to load the new service-worker cache version.
-4. Test with a fictional patient first.
-
-Expected workflow:
-- The five current required fields remain required.
-- Area / city and Reception note are optional.
-- Existing profile selection fills the saved Area / city.
-- WhatsApp after registration is enabled by default and offers a saved-template selector.
-- After saving, an editable composer opens. The receptionist reviews the message, clicks Open WhatsApp, then taps Send in WhatsApp.
-
-This patch does not change the live Worker, D1 database, GitHub repository, or deployment by itself.
+This package was syntax-checked but not deployed to your Cloudflare account. Test with fictional records before real patient data.
