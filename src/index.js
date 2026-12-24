@@ -77,8 +77,24 @@ app.post('/api/patients',auth,async(req,res)=>{
       if(b.marketingConsent===true&&!profile.marketing_consent)await env.DB.prepare('UPDATE patient_profiles SET marketing_consent=1,consent_at=?,consent_source=?,updated_at=? WHERE id=?').bind(nowISO(),'Reception form',nowISO(),profileId).run();
     } else {
       profileId=randomUUID();
-      await env.DB.prepare('INSERT INTO patient_profiles(id,patient_name,phone,normalized_phone,patient_location,birthday,anniversary,marketing_consent,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
-        .bind(profileId,name,phone,normalized,clean(b.patientLocation,100),validDate(b.birthday,true)||null,validDate(b.anniversary,true)||null,b.marketingConsent===true?1:0,b.marketingConsent===true?nowISO():null,nowISO()).run();
+      const consent = b.marketingConsent === true;
+      const profileCreatedAt = nowISO();
+      await env.DB.prepare(
+        'INSERT INTO patient_profiles(id,patient_name,phone,normalized_phone,patient_location,birthday,anniversary,marketing_consent,consent_at,consent_source,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)'
+      ).bind(
+        profileId,
+        name,
+        phone,
+        normalized,
+        clean(b.patientLocation, 100),
+        null,
+        null,
+        consent ? 1 : 0,
+        consent ? profileCreatedAt : null,
+        consent ? 'Reception form' : '',
+        profileCreatedAt,
+        profileCreatedAt
+      ).run();
     }
     const id=randomUUID(),created=nowISO(),status=['Not needed','Pending','Contacted','Completed'].includes(b.followUpStatus)?b.followUpStatus:'Not needed';
     await env.DB.prepare('INSERT INTO patients(id,profile_id,patient_name,phone,visit_date,purpose,branch,patient_location,appointment_date,follow_up_date,follow_up_status,short_note,created_by,created_by_name,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
@@ -205,11 +221,11 @@ app.patch('/api/campaigns/:id/prepared',auth,async(req,res)=>{const c=await env.
 
 app.get('/api/media',auth,async(req,res)=>{const rows=await env.DB.prepare('SELECT id,file_name,mime_type,size_bytes,category,uploaded_by_name,created_at FROM media_assets ORDER BY created_at DESC LIMIT 300').all();res.json({media:rows.results});});
 app.post('/api/media',auth,async(req,res)=>{
- if(!env.MEDIA)return res.status(503).json({error:'Media storage is not configured. Create and bind a private R2 bucket named MEDIA.'});const b=req.body,mime=clean(b.mimeType,60),file=clean(b.fileName,140),category=clean(b.category||'General',40),data=String(b.base64||'').replace(/^data:[^;]+;base64,/,'');
+ if(!env.MEDIA)return res.status(503).json({error:'Media uploads are currently disabled because this deployment is using the no-card setup without R2 storage. Patient registration and other reception features continue to work.'});const b=req.body,mime=clean(b.mimeType,60),file=clean(b.fileName,140),category=clean(b.category||'General',40),data=String(b.base64||'').replace(/^data:[^;]+;base64,/,'');
  if(!['image/jpeg','image/png','image/webp'].includes(mime))return res.status(400).json({error:'Only JPG, PNG and WEBP images are supported.'});if(!file||!data||data.length>5600000)return res.status(400).json({error:'Choose an image under 4 MB.'});
  const bytes=Buffer.from(data,'base64');if(!bytes.length||bytes.length>4*1024*1024)return res.status(400).json({error:'Image must be smaller than 4 MB.'});const id=randomUUID(),key=`hospital-media/${id}`;await env.MEDIA.put(key,bytes,{httpMetadata:{contentType:mime}});const now=nowISO();await env.DB.prepare('INSERT INTO media_assets(id,file_name,object_key,mime_type,size_bytes,category,uploaded_by,uploaded_by_name,created_at) VALUES(?,?,?,?,?,?,?,?,?)').bind(id,file,key,mime,bytes.length,category,req.user.id,req.user.display_name,now).run();await audit('media.uploaded','media',id,'Hospital media uploaded',req.user);res.status(201).json({media:{id,fileName:file,mimeType:mime,sizeBytes:bytes.length,category,createdAt:now}});
 });
-app.get('/api/media/:id/file',auth,async(req,res)=>{if(!env.MEDIA)return res.status(503).end();const row=await env.DB.prepare('SELECT * FROM media_assets WHERE id=?').bind(req.params.id).first();if(!row)return res.status(404).end();const obj=await env.MEDIA.get(row.object_key);if(!obj)return res.status(404).end();res.set('Content-Type',row.mime_type);res.set('Cache-Control','private, max-age=300');res.set('Content-Disposition',`inline; filename="${row.file_name.replace(/["\r\n]/g,'_')}"`);res.send(Buffer.from(await obj.arrayBuffer()));});
+app.get('/api/media/:id/file',auth,async(req,res)=>{if(!env.MEDIA)return res.status(503).json({error:'Media storage is not configured in this deployment.'});const row=await env.DB.prepare('SELECT * FROM media_assets WHERE id=?').bind(req.params.id).first();if(!row)return res.status(404).end();const obj=await env.MEDIA.get(row.object_key);if(!obj)return res.status(404).end();res.set('Content-Type',row.mime_type);res.set('Cache-Control','private, max-age=300');res.set('Content-Disposition',`inline; filename="${row.file_name.replace(/["\r\n]/g,'_')}"`);res.send(Buffer.from(await obj.arrayBuffer()));});
 app.delete('/api/media/:id',auth,admin,async(req,res)=>{const row=await env.DB.prepare('SELECT * FROM media_assets WHERE id=?').bind(req.params.id).first();if(!row)return res.status(404).json({error:'Media item not found.'});if(env.MEDIA)await env.MEDIA.delete(row.object_key);await env.DB.prepare('DELETE FROM media_assets WHERE id=?').bind(row.id).run();res.json({ok:true});});
 
 async function makeSnapshot(db){const names=['users','patients','patient_profiles','settings','messages','login_attempts','appointments','reception_tasks','campaigns','campaign_recipients','media_assets','audit_logs'];const data={version:2,createdAt:nowISO(),tables:{}};for(const name of names){const out=await db.prepare(`SELECT * FROM ${name}`).all();data.tables[name]=out.results;}return data;}
