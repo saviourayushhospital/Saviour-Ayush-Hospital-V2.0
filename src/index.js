@@ -223,19 +223,44 @@ app.get('/api/audit',auth,admin,async(req,res)=>{const rows=await env.DB.prepare
 
 app.use((err,req,res,next)=>{console.error('API error',err);if(!res.headersSent)res.status(500).json({error:'Something went wrong. Please try again.'});});
 app.listen(3000);
-const fetchHandler=httpServerHandler({port:3000});
+const httpHandler = httpServerHandler({ port: 3000 });
+
 export default {
-  fetch: fetchHandler,
-  async scheduled(controller, scheduledEnv, ctx){
-    if(!scheduledEnv.BACKUPS||!scheduledEnv.DB){console.warn('Daily backup skipped: configure D1 DB and private R2 BACKUPS binding.');return;}
-    ctx.waitUntil((async()=>{
-      try{
-        const snapshot=await makeSnapshot(scheduledEnv.DB),day=nowISO().slice(0,10),key=`daily/${day}-${Date.now()}.json`;
-        await scheduledEnv.BACKUPS.put(key,JSON.stringify(snapshot),{httpMetadata:{contentType:'application/json'}});
-        const listed=await scheduledEnv.BACKUPS.list({prefix:'daily/',limit:1000}),cutoff=Date.now()-45*86400000;
-        for(const obj of listed.objects){if(obj.uploaded&&obj.uploaded.getTime()<cutoff)await scheduledEnv.BACKUPS.delete(obj.key);}
-        console.log('Daily backup stored',key);
-      }catch(e){console.error('DAILY_BACKUP_FAILED',e?.message||String(e));}
+  ...httpHandler,
+
+  async scheduled(controller, scheduledEnv, ctx) {
+    if (!scheduledEnv.BACKUPS || !scheduledEnv.DB) {
+      console.warn('Daily backup skipped: configure D1 DB and private R2 BACKUPS binding.');
+      return;
+    }
+
+    ctx.waitUntil((async () => {
+      try {
+        const snapshot = await makeSnapshot(scheduledEnv.DB);
+        const day = nowISO().slice(0, 10);
+        const key = `daily/${day}-${Date.now()}.json`;
+
+        await scheduledEnv.BACKUPS.put(key, JSON.stringify(snapshot), {
+          httpMetadata: { contentType: 'application/json' }
+        });
+
+        const listed = await scheduledEnv.BACKUPS.list({
+          prefix: 'daily/',
+          limit: 1000
+        });
+
+        const cutoff = Date.now() - 45 * 86400000;
+
+        for (const obj of listed.objects) {
+          if (obj.uploaded && obj.uploaded.getTime() < cutoff) {
+            await scheduledEnv.BACKUPS.delete(obj.key);
+          }
+        }
+
+        console.log('Daily backup stored', key);
+      } catch (e) {
+        console.error('DAILY_BACKUP_FAILED', e?.message || String(e));
+      }
     })());
   }
 };
