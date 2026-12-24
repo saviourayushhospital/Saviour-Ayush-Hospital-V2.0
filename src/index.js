@@ -1,0 +1,241 @@
+import express from 'express';
+import { httpServerHandler } from 'cloudflare:node';
+import { env } from 'cloudflare:workers';
+import { Buffer } from 'node:buffer';
+import jwt from 'jsonwebtoken';
+import cookieParser from 'cookie-parser';
+import { randomUUID, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
+
+const app = express();
+const APP_NAME = 'Saviour Ayush Hospital';
+const COOKIE = 'saviour_session';
+const DEFAULT_BRANCHES = [
+  { name: 'Main Branch', address: 'Tirupati, Andhra Pradesh, India', mapLink: '', phone: '' },
+  { name: 'Second Branch', address: '', mapLink: '', phone: '' }
+];
+const DEFAULT_MESSAGES = [
+  ['Thank you for visiting','Dear {name}, thank you for visiting Saviour Ayush Hospital. We appreciate your visit and look forward to assisting you. 🙏'],
+  ['Enquiry received','Dear {name}, thank you for contacting Saviour Ayush Hospital. We have received your enquiry. Our team will be happy to assist you. 🙏'],
+  ['Appointment confirmation','Dear {name}, your appointment at Saviour Ayush Hospital is noted for {appointmentDate}. We look forward to seeing you. 🙏'],
+  ['Appointment reminder','Dear {name}, this is a friendly reminder about your appointment at Saviour Ayush Hospital on {appointmentDate}. 🙏'],
+  ['Treatment enquiry','Dear {name}, thank you for your interest in Saviour Ayush Hospital. Please contact our team for details about our services and to arrange a consultation. 🙏'],
+  ['Follow-up','Dear {name}, greetings from Saviour Ayush Hospital. We are following up on your recent enquiry. Please let us know if you need any further information. 🙏'],
+  ['Feedback request','Dear {name}, thank you for visiting Saviour Ayush Hospital. We value your feedback and would appreciate hearing about your experience. 🙏'],
+  ['Hospital location','Dear {name}, thank you for contacting Saviour Ayush Hospital. Our location: {branchAddress}. Map: {mapLink}. Please contact us if you need directions. 🙏'],
+  ['Missed call','Dear {name}, we noticed your call to Saviour Ayush Hospital. Sorry we could not answer. Please reply here or call us again and our team will assist you. 🙏'],
+  ['General information','Dear {name}, thank you for reaching Saviour Ayush Hospital. For information about our services, timings or appointments, please reply to this message or call us. 🙏']
+];
+
+app.disable('x-powered-by');
+app.use(express.json({ limit: '6mb' }));
+app.use(cookieParser());
+app.use((req,res,next)=>{ res.set('Cache-Control','no-store'); res.set('X-Content-Type-Options','nosniff'); res.set('X-Frame-Options','DENY'); res.set('Referrer-Policy','no-referrer'); next(); });
+app.use('/api',(req,res,next)=>{
+  if (!['GET','HEAD','OPTIONS'].includes(req.method)) {
+    const origin=req.get('origin');
+    if (!origin || new URL(origin).host !== req.get('host') || new URL(origin).protocol !== 'https:') return res.status(403).json({error:'Request origin could not be verified.'});
+  }
+  next();
+});
+const nowISO=()=>new Date().toISOString();
+const clean=(v,n=100)=>String(v??'').trim().slice(0,n);
+const validDate=(v,optional=false)=>{ if(!v&&optional)return null; const d=new Date(v); return Number.isNaN(d.getTime())?undefined:d.toISOString(); };
+const safeEqual=(a,b)=>{const x=createHash('sha256').update(String(a)).digest();const y=createHash('sha256').update(String(b)).digest();return timingSafeEqual(x,y);};
+async function hashPassword(password){const salt=randomBytes(16);const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:100000,hash:'SHA-256'},key,256);return `pbkdf2$100000$${salt.toString('base64')}$${Buffer.from(bits).toString('base64')}`;}
+async function verifyPassword(password,stored){try{const [scheme,rounds,saltB64,hashB64]=stored.split('$');if(scheme!=='pbkdf2'||Number(rounds)!==100000)return false;const salt=Buffer.from(saltB64,'base64');const expected=Buffer.from(hashB64,'base64');const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:100000,hash:'SHA-256'},key,256);const actual=Buffer.from(bits);return actual.length===expected.length&&timingSafeEqual(actual,expected);}catch{return false;}}
+const userFromRow=r=>r?({_id:r.id,id:r.id,username:r.username,displayName:r.display_name,role:r.role,mustChangePassword:!!r.must_change_password}):null;
+const tokenFor=u=>jwt.sign({sub:u.id,role:u.role,sv:u.session_version||0},env.JWT_SECRET,{expiresIn:'12h',issuer:'saviour-ayush-reception'});
+function setCookie(res,u){res.cookie(COOKIE,tokenFor(u),{httpOnly:true,secure:true,sameSite:'strict',path:'/',maxAge:12*60*60*1000});}
+function clearCookie(res){res.clearCookie(COOKIE,{httpOnly:true,secure:true,sameSite:'strict',path:'/'});}
+async function auth(req,res,next){try{const t=req.cookies?.[COOKIE];if(!t)return res.status(401).json({error:'Please sign in.'});const p=jwt.verify(t,env.JWT_SECRET,{issuer:'saviour-ayush-reception'});const u=await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(p.sub).first();if(!u||!u.active)return res.status(401).json({error:'Your account is inactive. Contact the administrator.'});if((p.sv||0)!==u.session_version)return res.status(401).json({error:'Your login has changed. Please sign in again.'});req.user=u;next();}catch{return res.status(401).json({error:'Your session expired. Please sign in again.'});}}
+const admin=(req,res,next)=>req.user?.role==='admin'?next():res.status(403).json({error:'Administrator access required.'});
+function patientRow(r){return {_id:r.id,id:r.id,patientName:r.patient_name,phone:r.phone,visitDate:r.visit_date,purpose:r.purpose,branch:r.branch,patientLocation:r.patient_location||'',appointmentDate:r.appointment_date,followUpDate:r.follow_up_date,followUpStatus:r.follow_up_status,shortNote:r.short_note||'',createdBy:r.created_by,createdByName:r.created_by_name,createdAt:r.created_at};}
+async function recordAttempt(ip){const now=Date.now();const row=await env.DB.prepare('SELECT attempts,window_start FROM login_attempts WHERE ip=?').bind(ip).first();if(!row||now-row.window_start>900000){await env.DB.prepare('INSERT OR REPLACE INTO login_attempts(ip,attempts,window_start) VALUES(?,?,?)').bind(ip,1,now).run();return false;}if(row.attempts>=8)return true;await env.DB.prepare('UPDATE login_attempts SET attempts=attempts+1 WHERE ip=?').bind(ip).run();return false;}
+app.get('/api/status',async(req,res)=>{const row=await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first();res.json({appName:APP_NAME,setupRequired:row.n===0});});
+app.post('/api/setup',async(req,res)=>{try{const count=await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first();if(count.n)return res.status(403).json({error:'Initial setup is already complete.'});const key=clean(req.body.setupKey,200),username=clean(req.body.username,40).toLowerCase(),display=clean(req.body.displayName,60),password=String(req.body.password||'');if(!env.SETUP_KEY||!safeEqual(key,env.SETUP_KEY))return res.status(403).json({error:'The setup key is incorrect.'});if(!/^[a-z0-9._-]{3,40}$/.test(username))return res.status(400).json({error:'Username must be 3–40 characters using letters, numbers, dots, underscores or hyphens.'});if(display.length<2||password.length<12)return res.status(400).json({error:'Enter your name and a password with at least 12 characters.'});const id=randomUUID(),created=nowISO();await env.DB.prepare('INSERT OR IGNORE INTO settings(key,value,updated_at) VALUES(?,?,?)').bind('branches',JSON.stringify(DEFAULT_BRANCHES),created).run();const messageCount=await env.DB.prepare('SELECT COUNT(*) AS n FROM messages').first();if(messageCount.n===0){for(const [title,body] of DEFAULT_MESSAGES)await env.DB.prepare('INSERT INTO messages(id,title,body,active,created_at) VALUES(?,?,?,?,?)').bind(randomUUID(),title,body,1,created).run();}const passwordHash=await hashPassword(password);await env.DB.prepare('INSERT INTO users(id,username,display_name,password_hash,role,active,must_change_password,session_version,created_at) VALUES(?,?,?,?,?,?,?,?,?)').bind(id,username,display,passwordHash,'admin',1,0,0,created).run();const u={id,username,display_name:display,role:'admin',must_change_password:0,session_version:0};setCookie(res,u);res.json({user:userFromRow(u)});}catch(e){console.error('SETUP_FAILURE',e?.message||String(e),e?.stack);res.status(500).json({error:'Could not finish setup. Check Worker logs for SETUP_FAILURE.'});}});
+app.post('/api/login',async(req,res)=>{const ip=req.get('CF-Connecting-IP')||'unknown';if(await recordAttempt(ip))return res.status(429).json({error:'Too many login attempts. Please try again after 15 minutes.'});const username=clean(req.body.username,40).toLowerCase(),password=String(req.body.password||'');const u=await env.DB.prepare('SELECT * FROM users WHERE username=?').bind(username).first();if(!u||!u.active||!(await verifyPassword(password,u.password_hash)))return res.status(401).json({error:'Username or password is incorrect.'});await env.DB.prepare('DELETE FROM login_attempts WHERE ip=?').bind(ip).run();setCookie(res,u);res.json({user:userFromRow(u)});});
+app.post('/api/logout',auth,(req,res)=>{clearCookie(res);res.json({ok:true});});
+app.get('/api/me',auth,(req,res)=>res.json({user:userFromRow(req.user)}));
+app.post('/api/change-password',auth,async(req,res)=>{const current=String(req.body.currentPassword||''),next=String(req.body.newPassword||'');if(next.length<12)return res.status(400).json({error:'New password must contain at least 12 characters.'});if(!(await verifyPassword(current,req.user.password_hash)))return res.status(400).json({error:'Current password is incorrect.'});const hash=await hashPassword(next);await env.DB.prepare('UPDATE users SET password_hash=?,must_change_password=0,session_version=session_version+1 WHERE id=?').bind(hash,req.user.id).run();const u=await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(req.user.id).first();setCookie(res,u);res.json({user:userFromRow(u)});});
+app.get('/api/summary',auth,async(req,res)=>{const today=new Date();const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(today);const get=k=>parts.find(x=>x.type===k)?.value||'00';const start=`${get('year')}-${get('month')}-${get('day')}`;const tomorrowDate=new Date(`${start}T00:00:00+05:30`);tomorrowDate.setDate(tomorrowDate.getDate()+1);const tomorrow=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(tomorrowDate);const month=start.slice(0,7);const [total,todayN,monthN,pending]=await Promise.all([env.DB.prepare('SELECT COUNT(*) n FROM patients').first(),env.DB.prepare('SELECT COUNT(*) n FROM patients WHERE visit_date>=? AND visit_date<?').bind(start,tomorrow).first(),env.DB.prepare("SELECT COUNT(*) n FROM patients WHERE substr(visit_date,1,7)=?").bind(month).first(),env.DB.prepare("SELECT COUNT(*) n FROM patients WHERE follow_up_status='Pending'").first()]);res.json({total:total.n,today:todayN.n,month:monthN.n,pending:pending.n});});
+app.get('/api/patients',auth,async(req,res)=>{const q=clean(req.query.q,100),branch=clean(req.query.branch,70),follow=req.query.followUp==='pending';let sql='SELECT * FROM patients WHERE 1=1',args=[];if(q){sql+=' AND (patient_name LIKE ? OR phone LIKE ? OR patient_location LIKE ?)';const pat='%'+q+'%';args.push(pat,pat,pat);}if(branch){sql+=' AND branch=?';args.push(branch);}if(follow){sql+=" AND follow_up_status='Pending'";}sql+=' ORDER BY visit_date DESC,created_at DESC LIMIT 250';const out=await env.DB.prepare(sql).bind(...args).all();res.json({patients:out.results.map(patientRow)});});
+app.post('/api/patients',auth,async(req,res)=>{
+  try {
+    const b=req.body,name=clean(b.patientName,90),phone=clean(b.phone,20).replace(/[\s()-]/g,''),visit=validDate(b.visitDate),purpose=clean(b.purpose,40),branch=clean(b.branch,70);
+    if(name.length<2)return res.status(400).json({error:'Enter the patient name.'});
+    if(!/^[+]?[0-9]{10,15}$/.test(phone))return res.status(400).json({error:'Enter a valid phone number including country code when needed.'});
+    if(!visit)return res.status(400).json({error:'Select a valid visit date.'});
+    if(!['General Enquiry','Treatment Enquiry','Appointment','Existing Patient','Other'].includes(purpose))return res.status(400).json({error:'Select a valid visit purpose.'});
+    if(!branch)return res.status(400).json({error:'Select a branch.'});
+    const appt=validDate(b.appointmentDate,true),follow=validDate(b.followUpDate,true);
+    if(appt===undefined||follow===undefined)return res.status(400).json({error:'Check the appointment or follow-up date.'});
+    const normalized=normalizePhone(phone); let profileId=clean(b.profileId,80);
+    if(profileId){
+      const profile=await env.DB.prepare('SELECT * FROM patient_profiles WHERE id=?').bind(profileId).first();
+      if(!profile)return res.status(404).json({error:'Selected patient profile was not found. Search again.'});
+      if(profile.normalized_phone!==normalized)return res.status(400).json({error:'The selected patient does not match this phone number.'});
+      if(b.marketingConsent===true&&!profile.marketing_consent)await env.DB.prepare('UPDATE patient_profiles SET marketing_consent=1,consent_at=?,consent_source=?,updated_at=? WHERE id=?').bind(nowISO(),'Reception form',nowISO(),profileId).run();
+    } else {
+      profileId=randomUUID();
+      await env.DB.prepare('INSERT INTO patient_profiles(id,patient_name,phone,normalized_phone,patient_location,birthday,anniversary,marketing_consent,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
+        .bind(profileId,name,phone,normalized,clean(b.patientLocation,100),validDate(b.birthday,true)||null,validDate(b.anniversary,true)||null,b.marketingConsent===true?1:0,b.marketingConsent===true?nowISO():null,nowISO()).run();
+    }
+    const id=randomUUID(),created=nowISO(),status=['Not needed','Pending','Contacted','Completed'].includes(b.followUpStatus)?b.followUpStatus:'Not needed';
+    await env.DB.prepare('INSERT INTO patients(id,profile_id,patient_name,phone,visit_date,purpose,branch,patient_location,appointment_date,follow_up_date,follow_up_status,short_note,created_by,created_by_name,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .bind(id,profileId,name,phone,visit,purpose,branch,clean(b.patientLocation,100),appt,follow,status,clean(b.shortNote,240),req.user.id,req.user.display_name,created).run();
+    if(appt){await env.DB.prepare('INSERT INTO appointments(id,profile_id,patient_name,phone,appointment_date,appointment_time,branch,status,note,created_by,created_by_name,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .bind(randomUUID(),profileId,name,phone,appt,clean(b.appointmentTime,10),branch,'Scheduled','',req.user.id,req.user.display_name,created,created).run();}
+    await audit('patient.visit.created','visit',id,`Patient visit registered at ${branch}`,req.user);
+    const row=await env.DB.prepare('SELECT * FROM patients WHERE id=?').bind(id).first();
+    res.status(201).json({patient:patientRow(row),profileId});
+  } catch(e){console.error('PATIENT_CREATE',e?.message||String(e));res.status(500).json({error:'Could not save this visit. Check that the V2 database migration has been applied.'});}
+});
+app.patch('/api/patients/:id/follow-up',auth,async(req,res)=>{const status=clean(req.body.status,30);if(!['Not needed','Pending','Contacted','Completed'].includes(status))return res.status(400).json({error:'Invalid follow-up status.'});await env.DB.prepare('UPDATE patients SET follow_up_status=? WHERE id=?').bind(status,req.params.id).run();const row=await env.DB.prepare('SELECT * FROM patients WHERE id=?').bind(req.params.id).first();if(!row)return res.status(404).json({error:'Patient record not found.'});res.json({patient:patientRow(row)});});
+app.get('/api/branches',auth,async(req,res)=>{const row=await env.DB.prepare("SELECT value FROM settings WHERE key='branches'").first();res.json({branches:row?JSON.parse(row.value):DEFAULT_BRANCHES});});
+app.put('/api/branches',auth,admin,async(req,res)=>{const bs=Array.isArray(req.body.branches)?req.body.branches.slice(0,5):[];if(!bs.length||bs.some(b=>!clean(b.name,70)))return res.status(400).json({error:'Enter at least one branch name.'});const value=bs.map(b=>({name:clean(b.name,70),address:clean(b.address,180),mapLink:clean(b.mapLink,300),phone:clean(b.phone,20)}));await env.DB.prepare('INSERT INTO settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at').bind('branches',JSON.stringify(value),nowISO()).run();res.json({branches:value});});
+app.get('/api/messages',auth,async(req,res)=>{const rows=await env.DB.prepare('SELECT * FROM messages WHERE active=1 ORDER BY created_at').all();res.json({messages:rows.results.map(r=>({_id:r.id,id:r.id,title:r.title,body:r.body,active:!!r.active,createdAt:r.created_at}))});});
+app.post('/api/messages',auth,admin,async(req,res)=>{const title=clean(req.body.title,60),body=clean(req.body.body,1000);if(!title||!body)return res.status(400).json({error:'Enter a message title and text.'});const id=randomUUID(),created=nowISO();await env.DB.prepare('INSERT INTO messages(id,title,body,active,created_at) VALUES(?,?,?,?,?)').bind(id,title,body,1,created).run();res.status(201).json({message:{_id:id,id,title,body,active:true,createdAt:created}});});
+app.get('/api/staff',auth,admin,async(req,res)=>{const rows=await env.DB.prepare('SELECT id,username,display_name,role,active,created_at FROM users ORDER BY created_at').all();res.json({users:rows.results.map(r=>({_id:r.id,id:r.id,username:r.username,displayName:r.display_name,role:r.role,active:!!r.active,createdAt:r.created_at}))});});
+app.post('/api/staff',auth,admin,async(req,res)=>{const username=clean(req.body.username,40).toLowerCase(),display=clean(req.body.displayName,60),password=String(req.body.password||'');if(!/^[a-z0-9._-]{3,40}$/.test(username)||display.length<2||password.length<12)return res.status(400).json({error:'Use a 3–40 character username, a display name and a password with at least 12 characters.'});const exists=await env.DB.prepare('SELECT id FROM users WHERE username=?').bind(username).first();if(exists)return res.status(409).json({error:'That username is already in use.'});const id=randomUUID(),created=nowISO();await env.DB.prepare('INSERT INTO users(id,username,display_name,password_hash,role,active,must_change_password,session_version,created_at) VALUES(?,?,?,?,?,?,?,?,?)').bind(id,username,display,await hashPassword(password),'staff',1,1,0,created).run();res.status(201).json({user:{_id:id,id,username,displayName:display,role:'staff',mustChangePassword:true}});});
+app.patch('/api/staff/:id/active',auth,admin,async(req,res)=>{if(req.user.id===req.params.id)return res.status(400).json({error:'You cannot deactivate your own account.'});const u=await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(req.params.id).first();if(!u)return res.status(404).json({error:'Staff account not found.'});const active=req.body.active?1:0;await env.DB.prepare('UPDATE users SET active=?,session_version=session_version+1 WHERE id=?').bind(active,u.id).run();res.json({user:{id:u.id,username:u.username,displayName:u.display_name,role:u.role,active:!!active}});});
+app.patch('/api/staff/:id/password',auth,admin,async(req,res)=>{const password=String(req.body.password||'');if(password.length<12)return res.status(400).json({error:'Temporary password must contain at least 12 characters.'});const u=await env.DB.prepare("SELECT * FROM users WHERE id=? AND role='staff'").bind(req.params.id).first();if(!u)return res.status(404).json({error:'Staff account not found.'});await env.DB.prepare('UPDATE users SET password_hash=?,must_change_password=1,session_version=session_version+1 WHERE id=?').bind(await hashPassword(password),u.id).run();res.json({ok:true});});
+app.get('/api/export.csv',auth,admin,async(req,res)=>{const rows=await env.DB.prepare('SELECT * FROM patients ORDER BY visit_date DESC LIMIT 10000').all();const fields=['Patient Name','Phone','Visit Date','Purpose','Branch','Patient Location','Appointment Date','Follow-up Date','Follow-up Status','Added By','Created At'];const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';const lines=[fields.map(q).join(',')];for(const p of rows.results)lines.push([p.patient_name,p.phone,p.visit_date,p.purpose,p.branch,p.patient_location,p.appointment_date,p.follow_up_date,p.follow_up_status,p.created_by_name,p.created_at].map(q).join(','));res.set('Content-Type','text/csv; charset=utf-8');res.set('Content-Disposition','attachment; filename="saviour-patient-register.csv"');res.send('\uFEFF'+lines.join('\n'));});
+
+// -------------------------- V2.0 modules --------------------------
+function normalizePhone(value){let d=String(value||'').replace(/\D/g,'');if(d.length===10)d='91'+d;return d;}
+async function audit(action,type,id,details='',user=null){
+  try{await env.DB.prepare('INSERT INTO audit_logs(id,user_id,user_name,action,entity_type,entity_id,details,created_at) VALUES(?,?,?,?,?,?,?,?)')
+    .bind(randomUUID(),user?.id||null,user?.display_name||'System',action,type,String(id||''),clean(details,240),nowISO()).run();}catch(e){console.warn('AUDIT_WRITE_FAILED',e?.message||String(e));}
+}
+function profileRow(r){return {id:r.id,patientName:r.patient_name,phone:r.phone,normalizedPhone:r.normalized_phone,patientLocation:r.patient_location||'',birthday:r.birthday||'',anniversary:r.anniversary||'',marketingConsent:!!r.marketing_consent,consentAt:r.consent_at||null,createdAt:r.created_at,updatedAt:r.updated_at};}
+app.get('/api/patient-profiles',auth,async(req,res)=>{
+  const phone=normalizePhone(req.query.phone||''); if(!phone)return res.json({profiles:[]});
+  const rows=await env.DB.prepare('SELECT * FROM patient_profiles WHERE normalized_phone=? ORDER BY created_at DESC LIMIT 30').bind(phone).all();
+  res.json({profiles:rows.results.map(profileRow)});
+});
+app.post('/api/patient-profiles',auth,async(req,res)=>{
+  const b=req.body,name=clean(b.patientName,90),phone=clean(b.phone,20).replace(/[\s()-]/g,''),normalized=normalizePhone(phone);
+  if(name.length<2||normalized.length<10||normalized.length>15)return res.status(400).json({error:'Enter a patient name and valid phone number.'});
+  const id=randomUUID(),now=nowISO(),birthday=validDate(b.birthday,true),anniversary=validDate(b.anniversary,true);
+  if(birthday===undefined||anniversary===undefined)return res.status(400).json({error:'Check the birthday or anniversary date.'});
+  await env.DB.prepare('INSERT INTO patient_profiles(id,patient_name,phone,normalized_phone,patient_location,birthday,anniversary,marketing_consent,consent_at,consent_source,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(id,name,phone,normalized,clean(b.patientLocation,100),birthday,anniversary,b.marketingConsent===true?1:0,b.marketingConsent===true?now:null,b.marketingConsent===true?'Reception form':'',now,now).run();
+  await audit('patient.profile.created','profile',id,'Patient profile created',req.user);
+  const row=await env.DB.prepare('SELECT * FROM patient_profiles WHERE id=?').bind(id).first();res.status(201).json({profile:profileRow(row)});
+});
+app.get('/api/patient-profiles/search',auth,async(req,res)=>{
+  const q=clean(req.query.q,100);if(q.length<2)return res.json({profiles:[]});const like='%'+q+'%';
+  const rows=await env.DB.prepare('SELECT * FROM patient_profiles WHERE patient_name LIKE ? OR phone LIKE ? ORDER BY patient_name LIMIT 50').bind(like,like).all();res.json({profiles:rows.results.map(profileRow)});
+});
+app.get('/api/patient-profiles/:id',auth,async(req,res)=>{
+  const row=await env.DB.prepare('SELECT * FROM patient_profiles WHERE id=?').bind(req.params.id).first();if(!row)return res.status(404).json({error:'Patient profile not found.'});
+  const visits=await env.DB.prepare('SELECT * FROM patients WHERE profile_id=? ORDER BY visit_date DESC,created_at DESC LIMIT 500').bind(row.id).all();
+  res.json({profile:profileRow(row),visits:visits.results.map(patientRow)});
+});
+app.patch('/api/patient-profiles/:id',auth,async(req,res)=>{
+  const b=req.body,old=await env.DB.prepare('SELECT * FROM patient_profiles WHERE id=?').bind(req.params.id).first();if(!old)return res.status(404).json({error:'Patient profile not found.'});
+  const name=clean(b.patientName??old.patient_name,90),phone=clean(b.phone??old.phone,20).replace(/[\s()-]/g,''),normalized=normalizePhone(phone),birthday=validDate(b.birthday??old.birthday,true),anniversary=validDate(b.anniversary??old.anniversary,true);
+  if(name.length<2||normalized.length<10||normalized.length>15||birthday===undefined||anniversary===undefined)return res.status(400).json({error:'Check the profile details and dates.'});
+  await env.DB.prepare('UPDATE patient_profiles SET patient_name=?,phone=?,normalized_phone=?,patient_location=?,birthday=?,anniversary=?,updated_at=? WHERE id=?').bind(name,phone,normalized,clean(b.patientLocation??old.patient_location,100),birthday,anniversary,nowISO(),old.id).run();
+  const row=await env.DB.prepare('SELECT * FROM patient_profiles WHERE id=?').bind(old.id).first();res.json({profile:profileRow(row)});
+});
+app.patch('/api/patient-profiles/:id/consent',auth,async(req,res)=>{
+  const consent=req.body.consent===true?1:0,old=await env.DB.prepare('SELECT id FROM patient_profiles WHERE id=?').bind(req.params.id).first();if(!old)return res.status(404).json({error:'Patient profile not found.'});
+  await env.DB.prepare('UPDATE patient_profiles SET marketing_consent=?,consent_at=?,consent_source=?,updated_at=? WHERE id=?').bind(consent,consent?nowISO():null,consent?clean(req.body.source||'Reception',80):'',nowISO(),old.id).run();
+  await audit(consent?'marketing.consent.granted':'marketing.consent.withdrawn','profile',old.id,'Marketing preference updated',req.user);
+  res.json({ok:true,marketingConsent:!!consent});
+});
+
+app.get('/api/appointments',auth,async(req,res)=>{
+  const month=clean(req.query.month,7);let sql='SELECT * FROM appointments WHERE 1=1',args=[];if(/^\d{4}-\d{2}$/.test(month)){sql+=' AND substr(appointment_date,1,7)=?';args.push(month);}sql+=' ORDER BY appointment_date,appointment_time LIMIT 500';
+  const rows=await env.DB.prepare(sql).bind(...args).all();res.json({appointments:rows.results});
+});
+app.post('/api/appointments',auth,async(req,res)=>{
+  const b=req.body,name=clean(b.patientName,90),phone=clean(b.phone,20).replace(/[\s()-]/g,''),date=validDate(b.appointmentDate),branch=clean(b.branch,70);
+  if(name.length<2||normalizePhone(phone).length<10||!date||!branch)return res.status(400).json({error:'Enter patient name, valid phone, date and branch.'});
+  const id=randomUUID(),now=nowISO(),profileId=clean(b.profileId,80)||null;const status=['Scheduled','Confirmed','Completed','Cancelled','No show'].includes(b.status)?b.status:'Scheduled';
+  await env.DB.prepare('INSERT INTO appointments(id,profile_id,patient_name,phone,appointment_date,appointment_time,branch,status,note,created_by,created_by_name,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
+   .bind(id,profileId,name,phone,date,clean(b.appointmentTime,10),branch,status,clean(b.note,240),req.user.id,req.user.display_name,now,now).run();
+  await audit('appointment.created','appointment',id,'Appointment scheduled',req.user);res.status(201).json({appointment:{id,patientName:name,phone,appointmentDate:date,appointmentTime:clean(b.appointmentTime,10),branch,status}});
+});
+app.patch('/api/appointments/:id',auth,async(req,res)=>{const status=clean(req.body.status,20);if(!['Scheduled','Confirmed','Completed','Cancelled','No show'].includes(status))return res.status(400).json({error:'Invalid appointment status.'});const out=await env.DB.prepare('UPDATE appointments SET status=?,updated_at=? WHERE id=?').bind(status,nowISO(),req.params.id).run();if(!out.meta?.changes)return res.status(404).json({error:'Appointment not found.'});res.json({ok:true});});
+app.get('/api/calendar',auth,async(req,res)=>{
+  const month=/^\d{4}-\d{2}$/.test(clean(req.query.month,7))?clean(req.query.month,7):nowISO().slice(0,7);
+  const [appointments,visits,followups,birthdays,anniversaries]=await Promise.all([
+    env.DB.prepare("SELECT id,patient_name AS title,phone,appointment_date AS date,appointment_time AS time,branch,status,'Appointment' AS kind FROM appointments WHERE substr(appointment_date,1,7)=? AND status!='Cancelled'").bind(month).all(),
+    env.DB.prepare("SELECT id,patient_name AS title,visit_date AS date,branch,'Visit' AS kind FROM patients WHERE substr(visit_date,1,7)=?").bind(month).all(),
+    env.DB.prepare("SELECT id,patient_name AS title,phone,follow_up_date AS date,branch,'Follow-up' AS kind FROM patients WHERE substr(follow_up_date,1,7)=? AND follow_up_status='Pending'").bind(month).all(),
+    env.DB.prepare("SELECT id,patient_name AS title,phone,birthday AS date,marketing_consent AS marketingConsent,'Birthday' AS kind FROM patient_profiles WHERE birthday IS NOT NULL AND substr(birthday,6,2)=?").bind(month.slice(5,7)).all(),
+    env.DB.prepare("SELECT id,patient_name AS title,phone,marketing_consent AS marketingConsent,anniversary AS date,'Anniversary' AS kind FROM patient_profiles WHERE anniversary IS NOT NULL AND substr(anniversary,6,2)=?").bind(month.slice(5,7)).all()
+  ]);res.json({month,events:[...appointments.results,...visits.results,...followups.results,...birthdays.results,...anniversaries.results].sort((a,b)=>String(a.date).localeCompare(String(b.date)))});
+});
+
+app.get('/api/tasks',auth,async(req,res)=>{const status=clean(req.query.status,20);let sql='SELECT * FROM reception_tasks',args=[];if(status){sql+=' WHERE status=?';args.push(status);}sql+=' ORDER BY CASE WHEN due_date IS NULL THEN 1 ELSE 0 END,due_date DESC,created_at DESC LIMIT 300';const rows=await env.DB.prepare(sql).bind(...args).all();res.json({tasks:rows.results});});
+app.post('/api/tasks',auth,async(req,res)=>{const title=clean(req.body.title,120),due=validDate(req.body.dueDate,true);if(!title)return res.status(400).json({error:'Enter a task title.'});if(due===undefined)return res.status(400).json({error:'Enter a valid due date.'});const id=randomUUID(),now=nowISO();await env.DB.prepare('INSERT INTO reception_tasks(id,title,details,due_date,status,assigned_to,created_by,created_by_name,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(id,title,clean(req.body.details,500),due,'Open',clean(req.body.assignedTo,80),req.user.id,req.user.display_name,now,now).run();await audit('reception.task.created','task',id,'Reception task created',req.user);res.status(201).json({id,title,dueDate:due,status:'Open'});});
+app.patch('/api/tasks/:id',auth,async(req,res)=>{const status=clean(req.body.status,20);if(!['Open','In progress','Done','Cancelled'].includes(status))return res.status(400).json({error:'Invalid task status.'});const out=await env.DB.prepare('UPDATE reception_tasks SET status=?,updated_at=? WHERE id=?').bind(status,nowISO(),req.params.id).run();if(!out.meta?.changes)return res.status(404).json({error:'Task not found.'});res.json({ok:true});});
+
+app.get('/api/reports',auth,async(req,res)=>{const [monthly,branches,purposes,profiles,returning]=await Promise.all([
+ env.DB.prepare("SELECT substr(visit_date,1,7) AS month,COUNT(*) AS visits FROM patients GROUP BY substr(visit_date,1,7) ORDER BY month DESC LIMIT 12").all(),
+ env.DB.prepare("SELECT branch,COUNT(*) AS visits FROM patients GROUP BY branch ORDER BY visits DESC").all(),
+ env.DB.prepare("SELECT purpose,COUNT(*) AS visits FROM patients GROUP BY purpose ORDER BY visits DESC").all(),
+ env.DB.prepare('SELECT COUNT(*) AS total,SUM(CASE WHEN marketing_consent=1 THEN 1 ELSE 0 END) AS opted_in FROM patient_profiles').first(),
+ env.DB.prepare('SELECT COUNT(*) AS returning_count FROM (SELECT profile_id FROM patients WHERE profile_id IS NOT NULL GROUP BY profile_id HAVING COUNT(*)>1)').first()
+]);res.json({monthly:monthly.results.reverse(),branches:branches.results,purposes:purposes.results,profiles:profiles.total||0,marketingOptIns:profiles.opted_in||0,returningProfiles:returning.returning_count||0});});
+
+app.get('/api/campaigns',auth,async(req,res)=>{const rows=await env.DB.prepare('SELECT * FROM campaigns ORDER BY created_at DESC LIMIT 100').all();res.json({campaigns:rows.results});});
+app.post('/api/campaigns/preview',auth,async(req,res)=>{
+ const b=req.body,title=clean(b.title,100),message=clean(b.message,1500),kind=clean(b.kind||'General',30),mode=['selected','birthdays'].includes(b.targetMode)?b.targetMode:'all';if(!title||!message)return res.status(400).json({error:'Enter a campaign name and message.'});
+ let rows;
+ if(mode==='selected'){const ids=Array.isArray(b.profileIds)?b.profileIds.map(x=>clean(x,80)).filter(Boolean).slice(0,500):[];if(!ids.length)return res.status(400).json({error:'Select at least one patient.'});const marks=ids.map(()=>'?').join(',');rows=(await env.DB.prepare(`SELECT * FROM patient_profiles WHERE marketing_consent=1 AND id IN (${marks})`).bind(...ids).all()).results;}
+ else if(mode==='birthdays'){rows=(await env.DB.prepare('SELECT * FROM patient_profiles WHERE marketing_consent=1 AND birthday IS NOT NULL ORDER BY patient_name LIMIT 5000').all()).results;const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const todayKey=parts.find(x=>x.type==='month').value+'-'+parts.find(x=>x.type==='day').value;const base=new Date(`2000-${todayKey}T00:00:00Z`),keys=new Set();for(let i=0;i<7;i++){const d=new Date(base);d.setUTCDate(d.getUTCDate()+i);keys.add(d.toISOString().slice(5,10));}rows=rows.filter(p=>keys.has(String(p.birthday).slice(5,10)));}
+ else{rows=(await env.DB.prepare('SELECT * FROM patient_profiles WHERE marketing_consent=1 ORDER BY patient_name LIMIT 500').all()).results;}
+ const seen=new Set(),recipients=[];for(const p of rows){const key=normalizePhone(p.normalized_phone||p.phone);if(!key||seen.has(key))continue;seen.add(key);recipients.push({profileId:p.id,patientName:p.patient_name,phone:p.phone,normalizedPhone:key});if(recipients.length>=500)break;}
+ res.json({title,message,kind,targetMode:mode,recipients,recipientCount:recipients.length,excludedNoConsent:true,limit:500,deliveryMode:'Manual WhatsApp handoff; no automatic message is sent.'});
+});
+app.post('/api/campaigns',auth,async(req,res)=>{
+ const b=req.body,title=clean(b.title,100),message=clean(b.message,1500),mode=['selected','birthdays'].includes(b.targetMode)?b.targetMode:'all',recipients=Array.isArray(b.recipients)?b.recipients.slice(0,500):[];if(!title||!message||!recipients.length)return res.status(400).json({error:'Preview a campaign with at least one consented recipient first.'});
+ const ids=[...new Set(recipients.map(r=>clean(r.profileId,80)).filter(Boolean))];if(!ids.length)return res.status(400).json({error:'No valid recipient profiles were selected.'});const marks=ids.map(()=>'?').join(',');const eligible=(await env.DB.prepare(`SELECT id,patient_name,phone,marketing_consent FROM patient_profiles WHERE marketing_consent=1 AND id IN (${marks})`).bind(...ids).all()).results;const seen=new Set(),valid=[];for(const p of eligible){const phone=clean(p.phone,20),n=normalizePhone(phone);if(!n||seen.has(n))continue;seen.add(n);valid.push({id:randomUUID(),phone,profileId:p.id,name:p.patient_name});}if(!valid.length)return res.status(400).json({error:'No recipients still have marketing consent. Preview again.'});
+ const id=randomUUID(),now=nowISO();await env.DB.prepare('INSERT INTO campaigns(id,title,kind,message,media_asset_id,target_mode,recipient_count,status,created_by,created_by_name,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)').bind(id,title,clean(b.kind||'General',30),message,clean(b.mediaAssetId,80)||null,mode,valid.length,'Draft',req.user.id,req.user.display_name,now).run();
+ await env.DB.batch(valid.map(r=>env.DB.prepare('INSERT INTO campaign_recipients(id,campaign_id,profile_id,phone,patient_name,status,created_at) VALUES(?,?,?,?,?,?,?)').bind(r.id,id,r.profileId,r.phone,r.name,'Prepared',now)));
+ await audit('campaign.created','campaign',id,`${valid.length} opted-in recipients prepared`,req.user);res.status(201).json({id,recipientCount:valid.length,status:'Draft'});
+});
+app.get('/api/campaigns/:id/recipients',auth,async(req,res)=>{const rows=await env.DB.prepare('SELECT patient_name AS patientName,phone,status FROM campaign_recipients WHERE campaign_id=? ORDER BY patient_name').bind(req.params.id).all();res.json({recipients:rows.results});});
+app.get('/api/campaigns/:id/recipients.csv',auth,async(req,res)=>{const campaign=await env.DB.prepare('SELECT id,title FROM campaigns WHERE id=?').bind(req.params.id).first();if(!campaign)return res.status(404).json({error:'Campaign not found.'});const rows=await env.DB.prepare('SELECT patient_name,phone,status FROM campaign_recipients WHERE campaign_id=? ORDER BY patient_name').bind(campaign.id).all();const safe=v=>{let s=String(v??'');if(/^[\s]*[=+@\-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};const csv=['Patient Name,Phone,Status',...rows.results.map(r=>[r.patient_name,r.phone,r.status].map(safe).join(','))].join('\n');res.set('Content-Type','text/csv; charset=utf-8');res.set('Content-Disposition',`attachment; filename="campaign-${campaign.id}.csv"`);res.send('\uFEFF'+csv);});
+app.patch('/api/campaigns/:id/prepared',auth,async(req,res)=>{const c=await env.DB.prepare('SELECT id FROM campaigns WHERE id=?').bind(req.params.id).first();if(!c)return res.status(404).json({error:'Campaign not found.'});await env.DB.prepare("UPDATE campaigns SET status='Prepared for manual sending',launched_at=? WHERE id=?").bind(nowISO(),c.id).run();await audit('campaign.prepared','campaign',c.id,'Campaign marked for manual WhatsApp handoff',req.user);res.json({ok:true,status:'Prepared for manual sending'});});
+
+app.get('/api/media',auth,async(req,res)=>{const rows=await env.DB.prepare('SELECT id,file_name,mime_type,size_bytes,category,uploaded_by_name,created_at FROM media_assets ORDER BY created_at DESC LIMIT 300').all();res.json({media:rows.results});});
+app.post('/api/media',auth,async(req,res)=>{
+ if(!env.MEDIA)return res.status(503).json({error:'Media storage is not configured. Create and bind a private R2 bucket named MEDIA.'});const b=req.body,mime=clean(b.mimeType,60),file=clean(b.fileName,140),category=clean(b.category||'General',40),data=String(b.base64||'').replace(/^data:[^;]+;base64,/,'');
+ if(!['image/jpeg','image/png','image/webp'].includes(mime))return res.status(400).json({error:'Only JPG, PNG and WEBP images are supported.'});if(!file||!data||data.length>5600000)return res.status(400).json({error:'Choose an image under 4 MB.'});
+ const bytes=Buffer.from(data,'base64');if(!bytes.length||bytes.length>4*1024*1024)return res.status(400).json({error:'Image must be smaller than 4 MB.'});const id=randomUUID(),key=`hospital-media/${id}`;await env.MEDIA.put(key,bytes,{httpMetadata:{contentType:mime}});const now=nowISO();await env.DB.prepare('INSERT INTO media_assets(id,file_name,object_key,mime_type,size_bytes,category,uploaded_by,uploaded_by_name,created_at) VALUES(?,?,?,?,?,?,?,?,?)').bind(id,file,key,mime,bytes.length,category,req.user.id,req.user.display_name,now).run();await audit('media.uploaded','media',id,'Hospital media uploaded',req.user);res.status(201).json({media:{id,fileName:file,mimeType:mime,sizeBytes:bytes.length,category,createdAt:now}});
+});
+app.get('/api/media/:id/file',auth,async(req,res)=>{if(!env.MEDIA)return res.status(503).end();const row=await env.DB.prepare('SELECT * FROM media_assets WHERE id=?').bind(req.params.id).first();if(!row)return res.status(404).end();const obj=await env.MEDIA.get(row.object_key);if(!obj)return res.status(404).end();res.set('Content-Type',row.mime_type);res.set('Cache-Control','private, max-age=300');res.set('Content-Disposition',`inline; filename="${row.file_name.replace(/["\r\n]/g,'_')}"`);res.send(Buffer.from(await obj.arrayBuffer()));});
+app.delete('/api/media/:id',auth,admin,async(req,res)=>{const row=await env.DB.prepare('SELECT * FROM media_assets WHERE id=?').bind(req.params.id).first();if(!row)return res.status(404).json({error:'Media item not found.'});if(env.MEDIA)await env.MEDIA.delete(row.object_key);await env.DB.prepare('DELETE FROM media_assets WHERE id=?').bind(row.id).run();res.json({ok:true});});
+
+async function makeSnapshot(db){const names=['users','patients','patient_profiles','settings','messages','login_attempts','appointments','reception_tasks','campaigns','campaign_recipients','media_assets','audit_logs'];const data={version:2,createdAt:nowISO(),tables:{}};for(const name of names){const out=await db.prepare(`SELECT * FROM ${name}`).all();data.tables[name]=out.results;}return data;}
+app.get('/api/export/backup.json',auth,admin,async(req,res)=>{try{const snapshot=await makeSnapshot(env.DB);res.set('Content-Type','application/json');res.set('Content-Disposition','attachment; filename="saviour-ayush-cloudflare-snapshot.json"');res.send(JSON.stringify(snapshot));}catch(e){res.status(500).json({error:'Could not create a full database export.'});}});
+async function storeBackup(db,bucket){if(!bucket)throw new Error('Private R2 BACKUPS binding is not configured.');const snapshot=await makeSnapshot(db),day=nowISO().slice(0,10),key=`daily/${day}-${Date.now()}.json`;await bucket.put(key,JSON.stringify(snapshot),{httpMetadata:{contentType:'application/json'}});return {key,createdAt:snapshot.createdAt};}
+app.get('/api/backups',auth,admin,async(req,res)=>{if(!env.BACKUPS)return res.status(503).json({error:'Configure a private R2 bucket binding named BACKUPS to enable automatic backups.'});const out=await env.BACKUPS.list({prefix:'daily/',limit:100});res.json({backups:out.objects.map(o=>({key:o.key,size:o.size,uploaded:o.uploaded?.toISOString?.()||null})),truncated:out.truncated});});
+app.post('/api/backups/run',auth,admin,async(req,res)=>{try{const saved=await storeBackup(env.DB,env.BACKUPS);await audit('backup.created','backup',saved.key,'Manual snapshot created',req.user);res.json({ok:true,...saved});}catch(e){res.status(503).json({error:e.message||'Backup could not be created.'});}});
+app.get('/api/backups/download',auth,admin,async(req,res)=>{if(!env.BACKUPS)return res.status(503).end();const key=clean(req.query.key,180);if(!/^daily\/[0-9TZ:._-]+\.json$/.test(key))return res.status(400).json({error:'Invalid backup key.'});const obj=await env.BACKUPS.get(key);if(!obj)return res.status(404).json({error:'Backup not found.'});res.set('Content-Type','application/json');res.set('Content-Disposition',`attachment; filename="${key.split('/').pop()}"`);res.send(Buffer.from(await obj.arrayBuffer()));});
+app.get('/api/audit',auth,admin,async(req,res)=>{const rows=await env.DB.prepare('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 250').all();res.json({logs:rows.results});});
+
+
+app.use((err,req,res,next)=>{console.error('API error',err);if(!res.headersSent)res.status(500).json({error:'Something went wrong. Please try again.'});});
+app.listen(3000);
+const fetchHandler=httpServerHandler({port:3000});
+export default {
+  fetch: fetchHandler,
+  async scheduled(controller, scheduledEnv, ctx){
+    if(!scheduledEnv.BACKUPS||!scheduledEnv.DB){console.warn('Daily backup skipped: configure D1 DB and private R2 BACKUPS binding.');return;}
+    ctx.waitUntil((async()=>{
+      try{
+        const snapshot=await makeSnapshot(scheduledEnv.DB),day=nowISO().slice(0,10),key=`daily/${day}-${Date.now()}.json`;
+        await scheduledEnv.BACKUPS.put(key,JSON.stringify(snapshot),{httpMetadata:{contentType:'application/json'}});
+        const listed=await scheduledEnv.BACKUPS.list({prefix:'daily/',limit:1000}),cutoff=Date.now()-45*86400000;
+        for(const obj of listed.objects){if(obj.uploaded&&obj.uploaded.getTime()<cutoff)await scheduledEnv.BACKUPS.delete(obj.key);}
+        console.log('Daily backup stored',key);
+      }catch(e){console.error('DAILY_BACKUP_FAILED',e?.message||String(e));}
+    })());
+  }
+};

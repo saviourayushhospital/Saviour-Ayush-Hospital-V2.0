@@ -1,0 +1,31 @@
+# Safe V2.0 starter. Replace the D1 database name/ID with the existing production
+# binding only after taking a backup and applying migrations/0002_v2.sql once.
+# For an isolated test deployment, create a NEW D1 database and use its ID here.
+name = "saviour-ayush-reception-v2"
+main = "src/index.js"
+compatibility_date = "2026-12-23"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "saviour-reception-db-v2"
+database_id = "REPLACE_WITH_NEW_D1_DATABASE_ID"
+
+[triggers]
+# Daily at 08:00 India Standard Time (02:30 UTC).
+crons = ["30 2 * * *"]
+
+# Optional Cloudflare R2 bucket bindings. Create private buckets first, then
+# uncomment and set bucket_name. MEDIA stores uploads; BACKUPS stores snapshots.
+# [[r2_buckets]]
+# binding = "MEDIA"
+# bucket_name = "saviour-ayush-media"
+#
+# [[r2_buckets]]
+# binding = "BACKUPS"
+# bucket_name = "saviour-ayush-backups"
