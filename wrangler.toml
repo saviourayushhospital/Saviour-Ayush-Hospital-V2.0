@@ -1,7 +1,6 @@
-# Safe V2.0 starter. Replace the D1 database name/ID with the existing production
-# binding only after taking a backup and applying migrations/0002_v2.sql once.
-# For an isolated test deployment, create a NEW D1 database and use its ID here.
-name = "saviour-ayush-reception-v2"
+# V2.0.1 configuration for the isolated Saviour Ayush Hospital test deployment.
+# The D1 ID below is the existing V2 test database. Do not replace it with the old V1.1 database.
+name = "saviour-ayush-hospital-v2-0"
 main = "src/index.js"
 compatibility_date = "2026-12-23"
 compatibility_flags = ["nodejs_compat"]

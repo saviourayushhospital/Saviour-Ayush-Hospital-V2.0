@@ -1,13 +1,15 @@
 # Changelog
 
-## 2.0.0
+## 2.0.1 — Reception polish and visit management
+- Simplified everyday patient registration to five essential fields.
+- Removed birthday and anniversary prompts from registration, Patient Connect and calendar. Existing columns are retained for data compatibility.
+- Added visit editing for authorised signed-in staff.
+- Added administrator-only reversible archive and restore actions; no hard-delete action.
+- Added audit-log events for updates, archive and restore.
+- Excluded archived visits from normal patient lists, dashboard counts, calendar visit/follow-up events, reports and CSV export. Full JSON backups retain archived records.
+- Added purple, lavender and muted-gold professional theme.
+- Improved Cloudflare media page behavior when no R2 storage binding is configured.
+- Added one-time D1 migration `0003_visit_edit_archive.sql`.
 
-- Added patient profiles, phone-based matching, family/shared-number handling and linked visit history.
-- Added optional birthday/anniversary dates and a calendar for appointments, visits and follow-ups.
-- Added shared reception tasks/diary and monthly, branch and purpose reporting.
-- Added marketing-consent preferences, campaign recipient previews, deduplication, campaign history and recipient CSV export.
-- Added hospital media library with Cloudflare R2 or Koyeb MongoDB storage.
-- Added activity history, JSON backup export, scheduled snapshot support and restore/import utilities.
-- Added Koyeb + MongoDB Atlas Docker deployment alongside Cloudflare Workers + D1.
-- Added a one-time additive V1.1-to-V2 migration. Existing rows are preserved; family members sharing a phone are not automatically merged.
-- WhatsApp campaigns remain a manual handoff in this release; automated delivery is not enabled.
+## 2.0.0
+- Initial V2 shared reception workspace.
