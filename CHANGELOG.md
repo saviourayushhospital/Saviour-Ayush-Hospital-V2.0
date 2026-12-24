@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.0 — Patient profiles and communication polish
+- Added mobile-first patient directory, profile editing, linked visit/appointment contact synchronisation, profile archive/restore and administrator-only exact-name-confirmed deletion.
+- Added editable WhatsApp composer and create/edit/duplicate/archive template controls. Message handoff remains manual.
+- Added per-branch Google Maps directions and Google review links, plus review-request template.
+- Excluded archived profiles from appointment/calendar views, reports and promotional campaign recipients.
+- Preserved Cloudflare Workers + D1 as the primary deployment and retained Koyeb + MongoDB as an optional independent path.
+- Added one-time D1 migration `0004_professional_patient_messages.sql`.
+
+
 ## 2.0.1 — Reception polish and visit management
 - Simplified everyday patient registration to five essential fields.
 - Removed birthday and anniversary prompts from registration, Patient Connect and calendar. Existing columns are retained for data compatibility.

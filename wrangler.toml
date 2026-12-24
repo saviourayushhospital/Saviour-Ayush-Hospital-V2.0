@@ -1,5 +1,5 @@
-# V2.0.1 configuration for the isolated Saviour Ayush Hospital test deployment.
-# The D1 ID below is the existing V2 test database. Do not replace it with the old V1.1 database.
+# V2.1.0 configuration for the existing Saviour Ayush Hospital Cloudflare test deployment.
+# Preserve this existing V2 test database ID. Do not replace it with the old V1.1 database.
 name = "saviour-ayush-hospital-v2-0"
 main = "src/index.js"
 compatibility_date = "2026-12-23"

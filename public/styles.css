@@ -55,3 +55,7 @@ body{background:linear-gradient(135deg,#fcfafd 0%,#f8f5fa 100%);color:var(--ink)
 .registration-form .field input:focus,.registration-form .field select:focus{border-color:#9b7bac;box-shadow:0 0 0 3px #f1eaf4}
 .event-row,.task-row{border-color:#eee7f0}
 @media(prefers-reduced-motion:no-preference){.btn,.nav-item,.patient-card,.quick-action{transition:background .16s ease,border-color .16s ease,box-shadow .16s ease,transform .16s ease}.btn-primary:hover,.quick-action:hover{transform:translateY(-1px)}}
+
+/* V2.1 professional patient and WhatsApp workflows */
+.message-content{min-width:0}.message-row .patient-actions{align-items:flex-start}.message-row .btn{white-space:nowrap}.modal-card.edit-visit-card .field textarea{min-height:150px;line-height:1.55}.patient-card.is-archived{background:#fbf9fc}.patient-actions a.btn{white-space:nowrap}
+@media(max-width:720px){.message-row{grid-template-columns:1fr}.message-row .patient-actions{justify-content:flex-start}.message-row .btn{flex:1}.modal-backdrop{padding:10px}.modal-card.edit-visit-card{width:100%}}

@@ -1,26 +1,28 @@
-# Saviour Ayush Hospital — Reception Workspace V2.0.1
+# Saviour Ayush Hospital — Reception Workspace V2.1.0
 
 A mobile-friendly shared reception workspace with two hosting paths:
 
-- **Cloudflare Workers + D1 + optional R2** — recommended when keeping the current Cloudflare deployment.
-- **Koyeb + MongoDB** — an alternate Node.js/Docker deployment, with MongoDB Atlas and optional R2-compatible backups.
+- **Cloudflare Workers + D1 + optional R2** — primary deployment; keeps the current Cloudflare test Worker and database.
+- **Koyeb + MongoDB** — optional independent Node.js/Docker deployment; it does not depend on Cloudflare to serve the app.
 
 The two hosts run the same browser app and expose the same reception API shape. They use separate databases; data is not mirrored automatically between Cloudflare and Koyeb.
 
-> **Deployment status:** This package is based on the current V2.0 repository and contains the V2.0.1 update. It has not been pushed to GitHub or deployed automatically. The `wrangler.toml` is prefilled for the isolated V2 test Worker and its existing test D1 database. It does not reference the old V1.1 database.
+> **Deployment status:** This package is based on the uploaded V2.0.1 repository and contains the V2.1.0 patient and communication upgrade. It has not been pushed to GitHub or deployed automatically. The `wrangler.toml` is prefilled for the isolated V2 test Worker and its existing test D1 database. It does not reference the old V1.1 database.
 
-## V2.0 features in this source package
+## Features in V2.1.0
 
 - Shared patient visit register, separate staff accounts, branch settings and follow-up workflow. The normal registration form asks only for patient name, mobile number, visit date, purpose and branch.
-- Patient Connect profiles, phone-number matching and visit history. A phone number is **not unique**: where a family shares a phone, reception staff can select the correct profile or create a separate person.
+- A dedicated Patients directory with mobile-number-first search, separate family profiles, profile editing, linked visit history, administrator archive/restore and exact-name-confirmed permanent deletion. A phone number is **not unique**: family members sharing a number remain separate people.
 - Separate appointment calendar and follow-up reminders. Birthday and anniversary fields remain in the database only for backward compatibility; they are not requested or shown in the normal reception workflow.
 - Reception diary for shared administrative tasks and call-backs.
-- WhatsApp message templates and manual message handoff.
+- Editable WhatsApp message composer, template create/edit/duplicate/archive and manual message handoff. Staff can preview, edit, copy and open WhatsApp; messages are never silently sent.
 - Campaign drafts for all opted-in profiles or selected profiles. Recipient preview excludes people without marketing consent and deduplicates shared phone numbers. Recipient CSV and campaign history are available.
 - Media library for JPG, PNG and WEBP hospital assets. Cloudflare media uploads require a private R2 binding and remain disabled in the current no-R2 setup; the Koyeb option stores small uploaded images in MongoDB documents.
 - Reports for monthly, branch-wise and purpose-wise visits, unique profiles, returning profiles and marketing opt-ins.
-- Editable visit records, administrator-only reversible archiving/restoring (no permanent delete button), administrative activity history, CSV export, full JSON snapshot export, scheduled backup hooks and restore/import utilities.
+- Editable visit records, administrator-only reversible visit/profile archiving and restore, exact-name-confirmed profile deletion, audit history, CSV export, full JSON snapshot export and restore/import utilities.
 - Cloudflare D1 and Koyeb/MongoDB deployment files, Dockerfile, health check and setup notes.
+
+- Branch settings now support separate Google Maps directions and Google review links. The review-request template uses `{reviewLink}`.
 
 ## WhatsApp limits — please read
 
@@ -38,7 +40,7 @@ Full database snapshots contain patient information and password hashes. Keep ba
 
 # Option A — Cloudflare Workers + D1
 
-## 1. Existing V2.0 test deployment (current configuration)
+## 1. Existing Cloudflare V2 test deployment (current configuration)
 
 The included `wrangler.toml` is prefilled for the already-created V2 test deployment:
 
@@ -46,11 +48,11 @@ The included `wrangler.toml` is prefilled for the already-created V2 test deploy
 - D1 database: `saviour-reception-db-v2`
 - D1 ID: `a1608731-5090-4f17-9f74-a1d6700fa675`
 
-Do not replace this with your old V1.1 database. For the current V2.0 deployment, first take a private JSON backup and then apply migration `0003_visit_edit_archive.sql` as described in section 2.1. Commit the updated files to the connected GitHub `main` branch to trigger Cloudflare's automatic deployment. The existing `JWT_SECRET` and `SETUP_KEY` should remain configured as Worker secrets and should not be pasted into GitHub.
+Do not replace this with your old V1.1 database. For the current V2.0.1 deployment, first take a private JSON backup and then apply migration `0004_professional_patient_messages.sql` exactly once as described in section 2.2. Commit the updated files to the connected GitHub `main` branch to trigger Cloudflare's automatic deployment. The existing `JWT_SECRET` and `SETUP_KEY` should remain configured as Worker secrets and should not be pasted into GitHub.
 
 For a completely new Cloudflare environment, create a new D1 database, use `schema.sql` once, update the D1 name/ID in `wrangler.toml`, configure the two secrets, and deploy with `npm run deploy`.
 
-## 2. Upgrade the existing V1.1 database without recreating it
+## Historical upgrade notes for older installations
 
 **Do not run `schema.sql` against the existing live database.** It is the clean-install schema. The existing database requires the one-time additive migration:
 
@@ -68,7 +70,7 @@ For a completely new Cloudflare environment, create a new D1 database, use `sche
 
 The migration adds V2 tables and a nullable `patients.profile_id`. It gives each historic V1.1 visit its own profile and links that visit to the profile. It intentionally **does not auto-merge people sharing a phone number**. Reception staff can reconcile matching profiles carefully over time. It does not delete, truncate or recreate existing user or visit rows. Run it once; SQLite `ALTER TABLE ADD COLUMN` is not a repeatable migration step.
 
-## 2.1 Upgrade an existing V2.0 test database to V2.0.1
+### Historical: upgrade V2.0 to V2.0.1
 
 This release adds reversible visit archiving metadata. Before deployment, download `/api/export/backup.json` as the administrator and keep it private. Then run this migration exactly once against the existing V2 D1 database:
 
@@ -78,7 +80,25 @@ npx wrangler d1 execute saviour-reception-db-v2 --remote --file=./migrations/000
 
 Do **not** rerun `schema.sql` on an existing database. Do **not** run `0002_v2.sql` against the V2 database. The new migration only adds `archived_at`, `archived_by`, `archive_reason`, and an index; it preserves all existing accounts and visit data.
 
-Visit edit access is available to signed-in staff. Archiving and restoring are admin-only and reversible. Archived records disappear from the normal register and reports; they remain in the full JSON backup. No permanent patient-visit deletion endpoint is exposed in this release.
+Visit edit access is available to signed-in staff. Archiving and restoring are admin-only and reversible. Archived records disappear from the normal register and reports; they remain in the full JSON backup.
+
+### Current: upgrade V2.0.1 to V2.1.0
+
+This is the required one-time migration for the existing Cloudflare V2.0.1 test database. It adds patient-profile archive fields and seeds the Google review message template. It does not recreate tables or replace existing patient, visit, staff or settings rows.
+
+1. Sign in as administrator and download the full JSON backup. Store it privately.
+2. Confirm the D1 database is the existing `saviour-reception-db-v2` database and that migration `0003_visit_edit_archive.sql` has already been applied.
+3. Apply `migrations/0004_professional_patient_messages.sql` exactly once:
+
+   ```bash
+   npm run db:migrate:v4
+   ```
+
+   Or paste the migration file into the D1 Console for `saviour-reception-db-v2` and run it once.
+4. Deploy the updated project. Keep the existing Worker name, D1 database ID, `JWT_SECRET` and `SETUP_KEY`.
+5. Test with fictional records: mobile-number lookup, family members sharing a number, profile edit, archive/restore, confirmed permanent delete, message template editing, WhatsApp composer, Maps and review links. Profile deletion is administrator-only and requires typing the patient's exact name; archiving is the safer reversible option.
+
+**Do not run `schema.sql`, `0002_v2.sql` or `0003_visit_edit_archive.sql` again on the existing V2.0.1 database. Do not run migration 0004 twice**; SQLite `ALTER TABLE ADD COLUMN` is not repeatable. New installations should use `schema.sql` and should not run migration 0004.
 
 ## 3. Optional private R2 storage
 
@@ -200,6 +220,7 @@ Use `--local` for a local Wrangler D1 database. Confirm the target database name
 - `src/index.js` — Cloudflare Workers API, D1 queries, auth, R2 media and backups.
 - `schema.sql` — full V2 schema for a brand-new database.
 - `migrations/0002_v2.sql` — one-time additive V1.1-to-V2 migration for the existing database.
+- `migrations/0004_professional_patient_messages.sql` — one-time V2.0.1-to-V2.1.0 profile archive and Google review-template migration.
 - `wrangler.toml` — safe separate Cloudflare deployment placeholder.
 - `Dockerfile` — Koyeb container entry point.
 - `koyeb/server.js` — Node.js/Express/MongoDB implementation.

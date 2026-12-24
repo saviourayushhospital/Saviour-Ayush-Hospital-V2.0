@@ -1,46 +1,71 @@
-# Start here — Saviour Ayush Hospital V2.0.1
+# Start here — Saviour Ayush Hospital V2.1.0
 
-This is the complete V2.0.1 repository package prepared from the current V2.0 source. The connected GitHub integration is read-only, so this package has **not** been pushed to your repository. Your current Cloudflare Worker and D1 database were not changed by preparing this ZIP.
+This replacement repository is based on your uploaded V2.0.1 source. It keeps **Cloudflare Workers + D1 as the primary deployment** and retains **Koyeb + MongoDB as an optional independent deployment**. Preparing this ZIP does not change your running Worker, D1 database or GitHub repository.
 
-## What changed in V2.0.1
+## What changed in V2.1.0
 
-- Professional purple, lavender and muted-gold interface.
-- Normal Add Patient form now has only five fields: patient name, mobile number, visit date, purpose and branch.
-- Matching phone numbers still show existing profiles so family members sharing one number can remain separate people.
-- Appointments and follow-ups are managed in their own sections. Birthday and anniversary prompts have been removed from the reception workflow. Existing database columns are retained for compatibility.
-- Staff can edit an active visit record. Administrators can archive and restore visit records. Archive is reversible; there is no permanent delete action.
-- Archived visits are hidden from the active register, dashboard totals, calendar visit/follow-up events, reports and CSV export. They remain in the full JSON database backup.
-- Cloudflare Media Library explains that uploads are unavailable without a storage provider; it will not attempt an upload that is known to fail. Koyeb's MongoDB option continues to store media in MongoDB.
-- Admin Settings includes a full JSON backup download, which works without R2.
+| Area | V2.1.0 change |
+|---|---|
+| Patients | Mobile-first lookup; separate profiles for family members sharing a phone |
+| Patient details | Simple profile with edit, visit history, archive, restore and administrator-only permanent deletion |
+| Visits | Existing visit register and visit editing retained; patient contact edits stay consistent across linked visits and appointments |
+| WhatsApp | Editable composer; add, edit, duplicate and archive templates; preview, copy and open WhatsApp manually |
+| Branches | Separate Google Maps directions and Google review links per branch |
+| Reviews | Google review request template using `{reviewLink}` |
+| Campaigns | Archived profiles are excluded from promotional recipient lists |
+| Reports | Archived profiles are excluded from active profile and opt-in totals |
+| Hosting | Cloudflare remains primary; Koyeb remains optional and has matching app/API changes |
 
-## For your existing V2.0 Cloudflare test deployment
+The app does not automatically send WhatsApp messages. Staff review the message and press Send inside WhatsApp. This remains a reception/enquiry tool, not a clinical medical record.
 
-Your current V2 test database is configured in `wrangler.toml` as `saviour-reception-db-v2`. Before deploying these updated files:
+## Upgrade your existing Cloudflare test version
 
-1. Open your current V2.0 app and sign in as administrator.
-2. In Settings, download **Full JSON backup**. Keep this file private; it contains patient records and password hashes.
-3. Apply the one-time database migration **before deploying the new code**. Easiest method if you are using the Cloudflare dashboard: open **D1 → `saviour-reception-db-v2` → Console**, copy the entire contents of `migrations/0003_visit_edit_archive.sql` from GitHub, paste it into the D1 Console and run it once. Alternatively, from a terminal in the project folder run:
+**Important: make a backup first.** Your running Cloudflare test app and database are not modified by this ZIP.
+
+1. Sign in to your current Cloudflare test app as administrator.
+2. Open Settings and download **Full JSON backup**. Keep it private; it contains patient information and password hashes.
+3. Confirm your current D1 database is `saviour-reception-db-v2` and that V2.0.1 migration `0003_visit_edit_archive.sql` has already been applied.
+4. Apply this one-time migration to the existing D1 database **before deploying the new code**. In a terminal, run:
 
    ```bash
-   npx wrangler d1 execute saviour-reception-db-v2 --remote --file=./migrations/0003_visit_edit_archive.sql
+   npm run db:migrate:v4
    ```
 
-4. Commit the updated project files to the `main` branch of the V2.0 GitHub repository. Cloudflare should automatically rebuild and deploy.
-5. Check that the deployment succeeds, then test with fictional records: add a patient, edit a visit, archive it as admin, view Archived records, restore it, and download the JSON backup.
+   Or open Cloudflare Dashboard → D1 → `saviour-reception-db-v2` → Console, paste the contents of `migrations/0004_professional_patient_messages.sql`, and run it once.
 
-**Important:** Run `0003_visit_edit_archive.sql` only once on the existing V2.0 D1 database. Do not run `schema.sql` again. Do not run `0002_v2.sql` on this V2 database. The migration is additive and preserves existing accounts and visits.
+5. Replace the files in your connected GitHub repository with this V2.1.0 project and commit to the deployment branch. Cloudflare Pages/Workers integration should deploy the updated files according to your existing setup.
+6. Test with fictional records before entering real patient information. Use the checklist below.
 
-## Hosting configuration
+**Do not run `schema.sql` on your existing database. Do not rerun migrations 0002 or 0003. Run migration 0004 exactly once only.** For a completely new D1 database, run `schema.sql` once instead; do not run migration 0004 after the new schema.
 
-- Cloudflare Worker: `saviour-ayush-hospital-v2-0`
-- D1 database: `saviour-reception-db-v2`
-- D1 database ID: `a1608731-5090-4f17-9f74-a1d6700fa675`
-- Secrets already required by the Worker: `JWT_SECRET` and `SETUP_KEY`. Keep the values private and do not replace them casually.
-- The current Cloudflare deployment does not have R2. Therefore, media uploads and automatic R2 backups remain disabled. Patient registration, records, visits, appointments, staff accounts, reports, WhatsApp message preparation and manual JSON/CSV export do not require R2.
+## Preserve these Cloudflare settings
 
-## Important safety notes
+| Setting | Existing value / action |
+|---|---|
+| Worker name | `saviour-ayush-hospital-v2-0` — keep |
+| D1 database | `saviour-reception-db-v2` — keep |
+| D1 database ID | `a1608731-5090-4f17-9f74-a1d6700fa675` — keep |
+| `JWT_SECRET` | Keep the existing secret; never commit it |
+| `SETUP_KEY` | Keep the existing secret; never commit it |
+| Cloudflare R2 | Optional; this project does not require it for patient registration or WhatsApp handoff |
 
-- Keep the old V1.1 deployment as a fallback while testing V2.0.1.
-- Cloudflare D1 and Koyeb MongoDB are separate databases and do not automatically sync. Use only one active URL for staff.
-- WhatsApp messages are prepared for staff to review and send. This app does not automatically broadcast WhatsApp messages.
-- This is a reception/enquiry tool, not an electronic medical record. Do not store diagnoses, prescriptions or detailed clinical notes.
+Cloudflare D1 and Koyeb MongoDB are separate databases and do not sync writes. Use one active clinic URL at a time. Do not let staff register patients in both deployments.
+
+## Google Maps and Google review setup
+
+For each branch, open Settings and paste that branch's Google Maps directions link and Google review link. You can obtain a review link from the relevant Google Business Profile. These are ordinary HTTPS links; a Google Maps API key is not required for this link-based workflow. The review request asks for honest feedback and does not offer an incentive or ask only for positive reviews.
+
+## Pre-use test checklist
+
+- [ ] Log in as administrator and as a staff account.
+- [ ] Add a fictional patient using a mobile number.
+- [ ] Add another family member with the same number; confirm the profiles remain separate.
+- [ ] Edit a patient profile and confirm linked visits and appointments show the updated contact details.
+- [ ] Archive and restore a test profile; confirm its visit history returns.
+- [ ] Test permanent deletion only with a disposable test profile and exact-name confirmation.
+- [ ] Add, edit, duplicate and archive a WhatsApp template.
+- [ ] Edit a message in the composer, copy it, and open the WhatsApp handoff. Confirm staff still press Send manually.
+- [ ] Save different Maps and review links for both branches and test each link.
+- [ ] Download a new full JSON backup and confirm you can restore it to a separate test database.
+
+Run `npm run check` for JavaScript syntax checks. These checks do not replace testing against your actual Cloudflare D1 and Koyeb MongoDB environments.

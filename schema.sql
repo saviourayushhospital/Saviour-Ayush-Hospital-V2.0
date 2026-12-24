@@ -9,9 +9,11 @@ CREATE TABLE IF NOT EXISTS patient_profiles (
   id TEXT PRIMARY KEY, patient_name TEXT NOT NULL, phone TEXT NOT NULL,
   normalized_phone TEXT NOT NULL, patient_location TEXT DEFAULT '', birthday TEXT,
   anniversary TEXT, marketing_consent INTEGER NOT NULL DEFAULT 0, consent_at TEXT,
-  consent_source TEXT DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  consent_source TEXT DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  archived_at TEXT, archived_by TEXT, archive_reason TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_profiles_phone ON patient_profiles(normalized_phone);
+CREATE INDEX IF NOT EXISTS idx_profiles_archived_phone ON patient_profiles(archived_at,normalized_phone);
 CREATE INDEX IF NOT EXISTS idx_profiles_birthday ON patient_profiles(birthday);
 CREATE TABLE IF NOT EXISTS patients (
   id TEXT PRIMARY KEY, profile_id TEXT, patient_name TEXT NOT NULL, phone TEXT NOT NULL, visit_date TEXT NOT NULL,

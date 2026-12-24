@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const state = { user: null, branches: [], messages: [], view: 'dashboard', lastSaved: null, campaignRecipients: [], campaignSelected: new Set() };
+const state = { user: null, branches: [], messages: [], view: 'dashboard', lastSaved: null, campaignRecipients: [], campaignSelected: new Set(), pendingProfileId: '' };
 let currentPatients = [];
 const today = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -110,7 +110,7 @@ async function enterApp() {
   if (state.user.mustChangePassword) $('passwordModal').classList.remove('hidden');
 }
 function buildMobileMenu() {
-  const nav = [ ['dashboard','Dashboard'], ['add','Add patient'], ['patients','Patient records'], ['followups','Follow-ups'], ['connect','Patient Connect'], ['calendar','Calendar'], ['diary','Reception diary'], ['messages','WhatsApp messages'], ['campaigns','Campaigns'], ['media','Media library'], ['reports','Reports'] ];
+  const nav = [ ['dashboard','Dashboard'], ['add','Add patient'], ['patients','Visits'], ['followups','Follow-ups'], ['connect','Patients'], ['calendar','Calendar'], ['diary','Reception diary'], ['messages','WhatsApp messages'], ['campaigns','Campaigns'], ['media','Media library'], ['reports','Reports'] ];
   if (state.user.role === 'admin') nav.push(['settings','Settings']);
   $('mobileMenu').innerHTML = nav.map(([v,t]) => `<button data-view="${v}">${t}</button>`).join('');
 }
@@ -144,7 +144,7 @@ function navClick(event) {
 }
 async function showView(view) {
   state.view = view;
-  const titles = { dashboard:'Dashboard', add:'Add patient', patients:'Patient records', followups:'Follow-ups', connect:'Patient Connect', calendar:'Calendar', diary:'Reception diary', messages:'WhatsApp messages', campaigns:'WhatsApp campaigns', media:'Media library', reports:'Reports', settings:'Settings' };
+  const titles = { dashboard:'Dashboard', add:'Add patient', patients:'Visits', followups:'Follow-ups', connect:'Patients', calendar:'Calendar', diary:'Reception diary', messages:'WhatsApp messages', campaigns:'WhatsApp campaigns', media:'Media library', reports:'Reports', settings:'Settings' };
   $('topTitle').textContent = titles[view] || 'Dashboard';
   document.querySelectorAll('[data-view]').forEach(el => el.classList.toggle('active', el.dataset.view === view));
   const root = $('mainContent');
@@ -183,7 +183,7 @@ async function renderDashboard(root) {
       <button class="quick-action" data-action="go-patients"><span class="quick-icon">▤</span><span><strong>Find a patient</strong><small>Search saved records</small></span></button>
       <button class="quick-action" data-action="go-messages"><span class="quick-icon">✉</span><span><strong>WhatsApp messages</strong><small>Choose a saved message</small></span></button>
       <button class="quick-action" data-action="go-calendar"><span class="quick-icon">▦</span><span><strong>Calendar</strong><small>Appointments and follow-ups</small></span></button>
-      <button class="quick-action" data-action="go-connect"><span class="quick-icon">♙</span><span><strong>Patient Connect</strong><small>Find a person and view visit history</small></span></button>
+      <button class="quick-action" data-action="go-connect"><span class="quick-icon">♙</span><span><strong>Patients</strong><small>Edit contact details and view visit history</small></span></button>
     </div></section>
     <section class="panel"><div class="panel-head"><div><h2>Recent registrations</h2><p>Latest patient enquiry records</p></div><button class="btn btn-outline btn-small" data-action="go-patients">View all</button></div>${recent.length ? `<div class="patient-list">${recent.map(patientCard).join('')}</div>` : emptyState('No patients yet','Your first patient registration will appear here.')}</section>`;
   root.querySelectorAll('[data-action="go-add"]').forEach(b => b.addEventListener('click', () => showView('add')));
@@ -204,8 +204,8 @@ function renderAddPatient(root) {
     <div class="page-heading"><div><p class="eyebrow">PATIENT REGISTRATION</p><h1>New patient visit</h1><p>Register a visitor or enquiry using only the details reception needs.</p></div></div>
     <section class="panel registration-panel"><div class="panel-head"><div><h2>Patient details</h2><p>Only five basic fields. Appointments and follow-ups are managed separately.</p></div></div>
       <form id="patientForm" class="form-grid registration-form">
+        <div class="field"><label for="patientPhone">Mobile number <span class="required-mark">*</span></label><input id="patientPhone" required inputmode="tel" maxlength="20" autocomplete="tel" placeholder="Enter mobile number"><p class="helper">Enter the 10-digit number or include +91. We check for existing profiles first.</p></div>
         <div class="field"><label for="patientName">Patient name <span class="required-mark">*</span></label><input id="patientName" required maxlength="90" autocomplete="name" placeholder="Enter full name"></div>
-        <div class="field"><label for="patientPhone">Mobile number <span class="required-mark">*</span></label><input id="patientPhone" required inputmode="tel" maxlength="20" autocomplete="tel" placeholder="10-digit mobile number"><p class="helper">Enter the 10-digit number or include +91.</p></div>
         <div class="field full hidden" id="profileMatchWrap"><label for="profileMatch">Matching profiles found</label><select id="profileMatch" class="search-input"></select><p class="helper">A family may share one number. Select the correct person, or create a separate profile.</p></div>
         <div class="field"><label for="visitDate">Visit date <span class="required-mark">*</span></label><input id="visitDate" type="date" required value="${today()}"></div>
         <div class="field"><label for="purpose">Purpose of visit <span class="required-mark">*</span></label><select id="purpose" required><option value="">Select purpose</option><option>General Enquiry</option><option>Treatment Enquiry</option><option>Appointment</option><option>Existing Patient</option><option>Other</option></select></div>
@@ -216,6 +216,7 @@ function renderAddPatient(root) {
     </section>`;
   const form=$('patientForm');let profileLookupTimer;
   $('patientPhone').addEventListener('input',()=>{
+    $('patientName').readOnly=false;
     clearTimeout(profileLookupTimer);profileLookupTimer=setTimeout(async()=>{
       const phone=$('patientPhone').value.trim();
       $('profileMatchWrap').classList.add('hidden');
@@ -226,27 +227,53 @@ function renderAddPatient(root) {
         $('profileMatchWrap').classList.toggle('hidden',!matches.length);
         if(matches.length){
           $('profileMatch').innerHTML='<option value="">＋ Create a separate patient profile</option>'+matches.map(p=>`<option value="${esc(p.id)}">${esc(p.patientName)} · ${esc(p.phone)}</option>`).join('');
-          $('profileMatch').onchange=()=>{const p=matches.find(x=>x.id===$('profileMatch').value);if(p)$('patientName').value=p.patientName;};
+          $('profileMatch').onchange=()=>{const p=matches.find(x=>x.id===$('profileMatch').value);if(p){$('patientName').value=p.patientName;$('patientName').readOnly=true;}else{$('patientName').readOnly=false;}};
         }
       }catch(err){toast(err.message,true);}
     },350);
   });
-  $('clearPatientForm').addEventListener('click',()=>{form.reset();$('visitDate').value=today();$('profileMatchWrap').classList.add('hidden');$('profileMatch').replaceChildren();$('saveSuccess').classList.add('hidden');});
+  $('clearPatientForm').addEventListener('click',()=>{form.reset();$('patientName').readOnly=false;$('visitDate').value=today();$('profileMatchWrap').classList.add('hidden');$('profileMatch').replaceChildren();$('saveSuccess').classList.add('hidden');});
   form.addEventListener('submit',savePatient);
 }
 function selectedMessage(id) { return state.messages.find(m => String(m._id) === String(id)); }
-function messageText(template, patient, branch) {
+function messageText(template, patient = {}, branch = {}) {
   if (!template) return '';
-  const date = patient.appointmentDate ? fmtDate(patient.appointmentDate) : '[appointment date]';
-  return String(template.body || '').replaceAll('{name}', patient.patientName || '[patient name]')
-    .replaceAll('{appointmentDate}', date)
-    .replaceAll('{branchAddress}', branch?.address || 'Please contact us for the full address')
-    .replaceAll('{mapLink}', branch?.mapLink || 'Please reply and we will share the map pin');
+  const values = {
+    name: patient.patientName || '[patient name]', patientName: patient.patientName || '[patient name]',
+    appointmentDate: patient.appointmentDate ? fmtDate(patient.appointmentDate) : '[appointment date]',
+    appointmentTime: patient.appointmentTime || '[appointment time]',
+    branchName: branch.name || patient.branchName || '[branch name]',
+    branchAddress: branch.address || 'Please contact us for the full address',
+    branchPhone: branch.phone || 'Please contact the hospital',
+    mapLink: branch.mapLink || 'Please reply and we will share the map pin',
+    reviewLink: branch.reviewLink || 'Please contact the branch for its Google review link'
+  };
+  return String(template.body || '').replace(/\{([a-zA-Z]+)\}/g, (match, key) => Object.hasOwn(values, key) ? values[key] : match);
 }
 function waUrl(phone, text) {
   let digits = String(phone || '').replace(/\D/g, '');
   if (digits.length === 10) digits = `91${digits}`;
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+}
+function openMessageComposer(patient, initialTemplateId = '') {
+  const modal = document.createElement('div');
+  modal.id = 'messageComposerModal'; modal.className = 'modal-backdrop';
+  const branch = state.branches.find(b => b.name === patient.branch) || {};
+  const selectedId = initialTemplateId || state.messages[0]?._id || '';
+  modal.innerHTML = `<section class="modal-card edit-visit-card" role="dialog" aria-modal="true" aria-labelledby="composeTitle">
+    <div class="modal-icon">✉</div><h2 id="composeTitle">Review WhatsApp message</h2>
+    <p class="muted">To: ${esc(patient.patientName || 'Patient')} · ${esc(patient.phone || '')}</p>
+    <div class="field"><label for="composeTemplate">Message template</label><select id="composeTemplate" class="search-input">${state.messages.map(m=>`<option value="${esc(m._id)}" ${String(m._id)===String(selectedId)?'selected':''}>${esc(m.title)}</option>`).join('')}</select></div>
+    <div class="field"><label for="composeText">Message (editable before opening WhatsApp)</label><textarea id="composeText" maxlength="1500" rows="9"></textarea><p class="helper">Review the name, date, branch and links before opening WhatsApp. Staff must press Send in WhatsApp.</p></div>
+    <div class="form-actions"><button type="button" class="btn btn-outline" id="closeComposer">Cancel</button><button type="button" class="btn btn-outline" id="copyComposer">Copy message</button><button type="button" class="btn btn-primary" id="openComposerWhatsApp" ${patient.phone?'':'disabled'}>Open WhatsApp ↗</button></div>
+  </section>`;
+  document.body.appendChild(modal);
+  const fill = () => { const template=selectedMessage($('composeTemplate').value); $('composeText').value=messageText(template,patient,branch); };
+  fill(); $('composeTemplate').addEventListener('change',fill);
+  $('closeComposer').addEventListener('click',()=>modal.remove());
+  modal.addEventListener('click',e=>{if(e.target===modal)modal.remove();});
+  $('copyComposer').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('composeText').value);toast('Edited message copied.');}catch{toast('Clipboard access is unavailable on this browser.',true);}});
+  $('openComposerWhatsApp').addEventListener('click',()=>{const text=$('composeText').value.trim();if(!text){toast('Enter a message first.',true);return;}window.open(waUrl(patient.phone,text),'_blank','noopener,noreferrer');});
 }
 function updateMessagePreview() {
   const id = $('messageChoice')?.value;
@@ -266,9 +293,11 @@ async function savePatient(event) {
     };
     const result=await api('/api/patients',{method:'POST',body:JSON.stringify(payload)});
     const record=result.patient;$('saveSuccess').classList.remove('hidden');
-    $('saveSuccess').innerHTML=`<strong>Patient saved successfully.</strong> ${esc(record.patientName)} has been added to the shared register.`;
+    $('saveSuccess').innerHTML=`<strong>Patient saved successfully.</strong> ${esc(record.patientName)} has been added to the shared register.<div class="patient-actions" style="margin-top:10px;justify-content:flex-start"><button type="button" class="btn btn-outline btn-small" id="openSavedProfile">Open patient profile</button><button type="button" class="btn btn-secondary btn-small" id="messageSavedPatient">Prepare WhatsApp message</button></div>`;
+    $('openSavedProfile').addEventListener('click',async()=>{state.pendingProfileId=result.profileId;await showView('connect');});
+    $('messageSavedPatient').addEventListener('click',()=>openMessageComposer({patientName:record.patientName,phone:record.phone,branch:record.branch}));
     toast('Patient saved. Other staff can now see this record.');
-    $('patientForm').reset();$('visitDate').value=today();$('profileMatchWrap').classList.add('hidden');$('profileMatch').replaceChildren();
+    $('patientForm').reset();$('patientName').readOnly=false;$('visitDate').value=today();$('profileMatchWrap').classList.add('hidden');$('profileMatch').replaceChildren();
   }catch(err){toast(err.message,true);}
   finally{setBusy(button,false);}
 }
@@ -281,7 +310,7 @@ async function renderPatients(root, onlyFollowups) {
   const branchFilter=`<select id="branchFilter" class="search-input" style="max-width:190px"><option value="">All branches</option>${state.branches.map(b=>`<option>${esc(b.name)}</option>`).join('')}</select>`;
   const recordStatus=adminView?'<select id="recordStatus" class="search-input" style="max-width:190px"><option value="active">Active records</option><option value="archived">Archived records</option></select>':'';
   root.innerHTML=`
-    <div class="page-heading"><div><p class="eyebrow">${onlyFollowups?'PATIENT CARE COORDINATION':'SHARED REGISTER'}</p><h1>${onlyFollowups?'Follow-ups':'Patient records'}</h1><p>${onlyFollowups?'Visitors marked for a follow-up.':'Search and manage visits added by you or other staff.'}</p></div>${!onlyFollowups?'<button class="btn btn-primary" id="addPatientTop">＋ Add patient</button>':''}</div>
+    <div class="page-heading"><div><p class="eyebrow">${onlyFollowups?'PATIENT CARE COORDINATION':'SHARED REGISTER'}</p><h1>${onlyFollowups?'Follow-ups':'Visit register'}</h1><p>${onlyFollowups?'Visitors marked for a follow-up.':'Search and manage visits added by you or other staff.'}</p></div>${!onlyFollowups?'<button class="btn btn-primary" id="addPatientTop">＋ Add patient</button>':''}</div>
     <section class="panel"><div class="toolbar"><input id="patientSearch" class="search-input" placeholder="Search by patient name or mobile…" aria-label="Search patient records">${branchFilter}${recordStatus}</div><div id="patientsResult" class="patient-list">${result.patients.length?result.patients.map(patientCard).join(''):emptyState('No patient records yet','Add your first patient to start the register.')}</div><p class="helper">Showing up to 250 records. Archived visits are hidden from the normal register.</p></section>`;
   $('addPatientTop')?.addEventListener('click',()=>showView('add'));
   const renderList=async()=>{
@@ -294,7 +323,7 @@ async function renderPatients(root, onlyFollowups) {
 }
 function patientCard(p) {
   const archived=!!p.archivedAt;
-  const editButton=!archived?`<button class="btn btn-outline btn-small" data-edit-visit="${esc(p._id)}">Edit</button>`:'';
+  const editButton=!archived?`<button class="btn btn-outline btn-small" data-edit-visit="${esc(p._id)}">Edit visit</button>${p.profileId?`<button class="btn btn-outline btn-small" data-open-profile="${esc(p.profileId)}">Profile</button>`:''}`:'';
   const adminAction=state.user.role==='admin'?(archived?`<button class="btn btn-secondary btn-small" data-restore-visit="${esc(p._id)}">Restore</button>`:`<button class="btn btn-danger btn-small" data-archive-visit="${esc(p._id)}">Archive</button>`):'';
   return `<article class="patient-card ${archived?'is-archived':''}" data-patient-id="${esc(p._id)}">
     <div><h3>${esc(p.patientName)} ${archived?'<span class="pill">Archived</span>':''}</h3><p>☎ ${esc(p.phone)}</p><p>${esc(p.purpose)} · ${esc(p.branch)}</p></div>
@@ -332,10 +361,11 @@ function wirePatientCardActions(root) {
     const card=btn.closest('[data-patient-id]'),patientId=btn.dataset.wa,patient=currentPatients.find(p=>String(p._id)===String(patientId));
     if(!patient){toast('Please refresh the patient list and try again.',true);return;}
     const template=selectedMessage(card.querySelector('.patient-message')?.value),branch=state.branches.find(b=>b.name===patient.branch);
-    window.open(waUrl(patient.phone,messageText(template,{patientName:patient.patientName,appointmentDate:patient.appointmentDate},branch)),'_blank','noopener,noreferrer');
+    openMessageComposer({patientName:patient.patientName,phone:patient.phone,appointmentDate:patient.appointmentDate,branch:patient.branch},template?._id);
   }));
   root.querySelectorAll('[data-done]').forEach(btn=>btn.addEventListener('click',async()=>{try{await api(`/api/patients/${encodeURIComponent(btn.dataset.done)}/follow-up`,{method:'PATCH',body:JSON.stringify({status:'Contacted'})});toast('Follow-up updated.');await showView(state.view);}catch(err){toast(err.message,true);}}));
   root.querySelectorAll('[data-edit-visit]').forEach(btn=>btn.addEventListener('click',()=>{const patient=currentPatients.find(p=>String(p._id)===String(btn.dataset.editVisit));if(patient)openEditVisit(patient);}));
+  root.querySelectorAll('[data-open-profile]').forEach(btn=>btn.addEventListener('click',async()=>{state.pendingProfileId=btn.dataset.openProfile;await showView('connect');}));
   root.querySelectorAll('[data-archive-visit]').forEach(btn=>btn.addEventListener('click',async()=>{const id=btn.dataset.archiveVisit;if(!window.confirm('Archive this visit record? It will disappear from the active register but can be restored by an administrator.'))return;try{await api(`/api/patients/${encodeURIComponent(id)}/archive`,{method:'PATCH',body:JSON.stringify({})});toast('Visit archived.');await showView(state.view);}catch(err){toast(err.message,true);}}));
   root.querySelectorAll('[data-restore-visit]').forEach(btn=>btn.addEventListener('click',async()=>{const id=btn.dataset.restoreVisit;if(!window.confirm('Restore this visit to the active patient register?'))return;try{await api(`/api/patients/${encodeURIComponent(id)}/restore`,{method:'PATCH',body:JSON.stringify({})});toast('Visit restored.');await showView(state.view);}catch(err){toast(err.message,true);}}));
 }
@@ -343,37 +373,119 @@ function wirePatientCardActions(root) {
 function setCurrentPatients(list) { currentPatients = list || []; }
 
 function renderMessages(root) {
-  root.innerHTML = `<div class="page-heading"><div><p class="eyebrow">READY-TO-USE TEMPLATES</p><h1>WhatsApp messages</h1><p>Choose a saved message when registering a patient or from their record.</p></div></div>
-  <div class="notice">Messages are prepared with the patient's name and relevant branch details. WhatsApp opens with the text filled in; staff must review it and tap Send. This app does not send messages silently.</div>
-  <section class="panel"><div class="panel-head"><div><h2>Saved message library</h2><p>${state.messages.length} templates available</p></div></div>${state.messages.map(m => `<div class="message-row"><div><strong>${esc(m.title)}</strong><p>${esc(m.body)}</p></div><button class="btn btn-outline btn-small" data-copy-message="${esc(m._id)}">Copy</button></div>`).join('')}</section>
-  ${state.user.role === 'admin' ? `<section class="panel"><div class="panel-head"><div><h2>Add a custom message</h2><p>Use {name}, {appointmentDate}, {branchAddress} or {mapLink} as placeholders.</p></div></div><form id="newMessageForm" class="form-grid"><div class="field"><label for="newMessageTitle">Message name</label><input id="newMessageTitle" required maxlength="60" placeholder="e.g. Holiday hours"></div><div class="field full"><label for="newMessageBody">Message text</label><textarea id="newMessageBody" required maxlength="1000" placeholder="Dear {name}, ..."></textarea></div><div class="field full"><button class="btn btn-primary" type="submit">Save message template</button></div></form></section>` : ''}`;
-  root.querySelectorAll('[data-copy-message]').forEach(btn => btn.addEventListener('click', async () => {
-    const m = selectedMessage(btn.dataset.copyMessage); if (!m) return;
-    try { await navigator.clipboard.writeText(m.body); toast('Message template copied.'); } catch { toast('Clipboard access is unavailable on this browser.', true); }
-  }));
-  $('newMessageForm')?.addEventListener('submit', async e => {
-    e.preventDefault(); const b = e.submitter; setBusy(b,true,'Saving…');
-    try { const result = await api('/api/messages',{method:'POST',body:JSON.stringify({title:$('newMessageTitle').value,body:$('newMessageBody').value})}); state.messages.push(result.message); toast('Message template saved.'); renderMessages(root); }
-    catch(err){toast(err.message,true);} finally{setBusy(b,false);}
-  });
+  root.innerHTML = `<div class="page-heading"><div><p class="eyebrow">MESSAGE LIBRARY</p><h1>WhatsApp messages</h1><p>Choose a template, personalise it and review it before opening WhatsApp.</p></div>${state.user.role==='admin'?'<button class="btn btn-primary" id="addMessageTemplate">＋ Add template</button>':''}</div>
+  <div class="notice">Messages are not sent automatically. The app opens WhatsApp with your edited text; reception staff review it and tap Send.</div>
+  <section class="panel"><div class="panel-head"><div><h2>Saved templates</h2><p>${state.messages.length} active templates · Available to the reception team</p></div></div>
+    ${state.messages.map(m=>`<article class="message-row"><div class="message-content"><strong>${esc(m.title)}</strong><p>${esc(m.body)}</p></div><div class="patient-actions"><button class="btn btn-outline btn-small" data-preview-message="${esc(m._id)}">Preview</button>${state.user.role==='admin'?`<button class="btn btn-outline btn-small" data-edit-message="${esc(m._id)}">Edit</button><button class="btn btn-outline btn-small" data-duplicate-message="${esc(m._id)}">Duplicate</button><button class="btn btn-danger btn-small" data-archive-message="${esc(m._id)}">Archive</button>`:''}</div></article>`).join('')||emptyState('No active templates','Add a message template to get started.')}
+  </section>`;
+  $('addMessageTemplate')?.addEventListener('click',()=>openMessageTemplateEditor(null,()=>renderMessages(root)));
+  root.querySelectorAll('[data-preview-message]').forEach(btn=>btn.addEventListener('click',()=>openMessageComposer({patientName:'Patient name',phone:'',branch:''},btn.dataset.previewMessage)));
+  root.querySelectorAll('[data-edit-message]').forEach(btn=>btn.addEventListener('click',()=>{const m=selectedMessage(btn.dataset.editMessage);if(m)openMessageTemplateEditor(m,()=>renderMessages(root));}));
+  root.querySelectorAll('[data-duplicate-message]').forEach(btn=>btn.addEventListener('click',async()=>{const m=selectedMessage(btn.dataset.duplicateMessage);if(!m)return;try{const result=await api('/api/messages',{method:'POST',body:JSON.stringify({title:`${m.title} copy`.slice(0,60),body:m.body})});state.messages.push(result.message);toast('Template duplicated.');renderMessages(root);}catch(e){toast(e.message,true);}}));
+  root.querySelectorAll('[data-archive-message]').forEach(btn=>btn.addEventListener('click',async()=>{const m=selectedMessage(btn.dataset.archiveMessage);if(!m||!confirm(`Archive the “${m.title}” template? It will no longer appear in the message list.`))return;try{await api(`/api/messages/${encodeURIComponent(m._id)}`,{method:'DELETE',body:JSON.stringify({})});state.messages=state.messages.filter(x=>String(x._id)!==String(m._id));toast('Template archived.');renderMessages(root);}catch(e){toast(e.message,true);}}));
+}
+function openMessageTemplateEditor(template, onSaved) {
+  const modal=document.createElement('div');modal.className='modal-backdrop';modal.id='messageTemplateModal';
+  modal.innerHTML=`<section class="modal-card edit-visit-card" role="dialog" aria-modal="true" aria-labelledby="templateModalTitle"><div class="modal-icon">✎</div><h2 id="templateModalTitle">${template?'Edit message template':'Add message template'}</h2><form id="messageTemplateForm" class="form-stack"><div class="field"><label for="templateTitle">Template name</label><input id="templateTitle" required maxlength="60" value="${esc(template?.title||'')}" placeholder="e.g. Appointment reminder"></div><div class="field"><label for="templateBody">Message text</label><textarea id="templateBody" required maxlength="1500" rows="9" placeholder="Dear {name}, ...">${esc(template?.body||'')}</textarea><p class="helper">Placeholders: {name}, {appointmentDate}, {appointmentTime}, {branchName}, {branchAddress}, {branchPhone}, {mapLink}, {reviewLink}.</p></div><div class="form-actions"><button type="button" class="btn btn-outline" id="cancelTemplate">Cancel</button><button type="submit" class="btn btn-primary" id="saveTemplate">Save template</button></div></form></section>`;
+  document.body.appendChild(modal);$('cancelTemplate').addEventListener('click',()=>modal.remove());modal.addEventListener('click',e=>{if(e.target===modal)modal.remove();});
+  $('messageTemplateForm').addEventListener('submit',async e=>{e.preventDefault();const button=$('saveTemplate');setBusy(button,true,'Saving…');const payload={title:$('templateTitle').value.trim(),body:$('templateBody').value.trim()};try{const url=template?`/api/messages/${encodeURIComponent(template._id)}`:'/api/messages',result=await api(url,{method:template?'PATCH':'POST',body:JSON.stringify(payload)});if(template){state.messages=state.messages.map(m=>String(m._id)===String(template._id)?result.message:m);}else state.messages.push(result.message);modal.remove();toast(template?'Template updated.':'Template saved.');onSaved?.();}catch(err){toast(err.message,true);}finally{setBusy(button,false);}});
 }
 
 // -------------------------- V2.0 screens --------------------------
 function renderPatientConnect(root) {
-  root.innerHTML = `<div class="page-heading"><div><p class="eyebrow">PATIENT RELATIONSHIP</p><h1>Patient Connect</h1><p>Find a person by name or phone and see their visit history. Shared family numbers remain separate profiles.</p></div><button class="btn btn-primary" data-open-add>＋ New visit</button></div>
-  <section class="panel"><div class="toolbar"><input id="connectSearch" class="search-input" placeholder="Enter a patient name or phone number…" aria-label="Search patient profiles"></div><div id="connectResults" class="patient-list">Enter at least two characters to search patient profiles.</div></section><div id="connectDetail"></div>`;
+  root.innerHTML = `<div class="page-heading"><div><p class="eyebrow">PATIENT DIRECTORY</p><h1>Patients</h1><p>Find one person by mobile number or name. Family members sharing a number stay as separate profiles.</p></div><button class="btn btn-primary" data-open-add>＋ New visit</button></div>
+  <section class="panel"><div class="toolbar"><input id="connectSearch" class="search-input" placeholder="Search by mobile number or patient name…" aria-label="Search patients by mobile number or name">${state.user.role==='admin'?'<select id="connectArchiveFilter" class="search-input" style="max-width:180px"><option value="0">Active profiles</option><option value="1">Archived profiles</option></select>':''}</div><div id="connectResults" class="patient-list">Enter at least two characters to search.</div></section><div id="connectDetail"></div>`;
   root.querySelector('[data-open-add]').addEventListener('click',()=>showView('add'));
-  let timer; $('connectSearch').addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(search,250);});
-  async function search(){const q=$('connectSearch').value.trim();if(q.length<2){$('connectResults').textContent='Enter at least two characters to search patient profiles.';return;}try{const data=await api(`/api/patient-profiles/search?q=${encodeURIComponent(q)}`);$('connectResults').innerHTML=data.profiles.length?data.profiles.map(p=>`<article class="patient-card"><div><h3>${esc(p.patientName)}</h3><p>☎ ${esc(p.phone)} · ${esc(p.patientLocation||'Location not added')}</p><p>${p.marketingConsent?'<span class="pill completed">WhatsApp updates opted-in</span>':'<span class="pill">No marketing consent</span>'}</p></div><div class="patient-actions"><button class="btn btn-secondary btn-small" data-profile-detail="${esc(p.id)}">View profile & history</button></div></article>`).join(''):emptyState('No matching profile','Try another name or phone number.');$('connectResults').querySelectorAll('[data-profile-detail]').forEach(b=>b.addEventListener('click',()=>detail(b.dataset.profileDetail)));}catch(e){toast(e.message,true);}}
-  async function detail(id){try{const d=await api(`/api/patient-profiles/${encodeURIComponent(id)}`),p=d.profile,visits=d.visits||[];$('connectDetail').innerHTML=`<section class="panel"><div class="panel-head"><div><h2>${esc(p.patientName)}</h2><p>Profile · ${esc(p.phone)}</p></div><span class="pill">${visits.length} visits</span></div><form id="profileEdit" class="form-grid"><div class="field"><label>Patient name</label><input name="patientName" value="${esc(p.patientName)}" required maxlength="90"></div><div class="field"><label>Phone</label><input name="phone" value="${esc(p.phone)}" required></div><div class="field"><label>Area / city</label><input name="patientLocation" value="${esc(p.patientLocation)}" maxlength="100"></div><div class="field full"><label class="check-field"><input name="marketingConsent" type="checkbox" ${p.marketingConsent?'checked':''}> Agreed to receive hospital updates and offers on WhatsApp</label><p class="helper">Only opted-in profiles are included in marketing campaigns. Untick to withdraw consent.</p></div><div class="field full"><button class="btn btn-primary" type="submit">Save profile</button></div></form><div class="divider"></div><div class="panel-head"><div><h2>Visit history</h2><p>Reception history only; not a clinical medical record.</p></div></div>${visits.length?`<div class="table-wrap"><table class="simple-table"><thead><tr><th>Date</th><th>Purpose</th><th>Branch</th><th>Follow-up</th></tr></thead><tbody>${visits.map(v=>`<tr><td>${fmtDate(v.visitDate)}</td><td>${esc(v.purpose)}</td><td>${esc(v.branch)}</td><td>${esc(v.followUpStatus)}</td></tr>`).join('')}</tbody></table></div>`:emptyState('No visit history','This profile has no linked visits yet.')}</section>`;
-      $('profileEdit').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.target);try{await api(`/api/patient-profiles/${encodeURIComponent(id)}`,{method:'PATCH',body:JSON.stringify({patientName:f.get('patientName'),phone:f.get('phone'),patientLocation:f.get('patientLocation')})});await api(`/api/patient-profiles/${encodeURIComponent(id)}/consent`,{method:'PATCH',body:JSON.stringify({consent:f.get('marketingConsent')==='on',source:'Patient Connect'})});toast('Patient profile updated.');await detail(id);}catch(err){toast(err.message,true);}});
-    }catch(e){toast(e.message,true);}}
+  let timer;
+  $('connectSearch').addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(search,250);});
+  $('connectArchiveFilter')?.addEventListener('change',search);
+
+  async function search() {
+    const q=$('connectSearch').value.trim();
+    if(q.length<2){$('connectResults').textContent='Enter at least two characters to search.';return;}
+    try {
+      const archived=$('connectArchiveFilter')?.value==='1'?'1':'0';
+      const data=await api(`/api/patient-profiles/search?q=${encodeURIComponent(q)}&archived=${archived}`);
+      $('connectResults').innerHTML=data.profiles.length?data.profiles.map(p=>`
+        <article class="patient-card ${p.archivedAt?'is-archived':''}">
+          <div><h3>${esc(p.patientName)} ${p.archivedAt?'<span class="pill">Archived</span>':''}</h3>
+            <p>☎ ${esc(p.phone)} · ${esc(p.patientLocation||'Location not added')}</p>
+            <p>${p.marketingConsent?'<span class="pill completed">WhatsApp updates opted-in</span>':'<span class="pill">No marketing consent</span>'}</p>
+          </div>
+          <div class="patient-actions">
+            <button class="btn btn-secondary btn-small" data-profile-detail="${esc(p.id)}">View profile</button>
+            ${!p.archivedAt?`<button class="btn btn-outline btn-small" data-profile-wa="${esc(p.id)}">WhatsApp</button>`:''}
+          </div>
+        </article>`).join(''):emptyState('No matching profile','Try another name or phone number.');
+      $('connectResults').querySelectorAll('[data-profile-detail]').forEach(b=>b.addEventListener('click',()=>detail(b.dataset.profileDetail)));
+      $('connectResults').querySelectorAll('[data-profile-wa]').forEach(b=>b.addEventListener('click',async()=>{
+        try { const d=await api(`/api/patient-profiles/${encodeURIComponent(b.dataset.profileWa)}`); const latestVisit=d.visits?.[0],branch=state.branches.find(x=>x.name===latestVisit?.branch)||{};openMessageComposer({patientName:d.profile.patientName,phone:d.profile.phone,branch:branch.name||''}); }
+        catch(e){toast(e.message,true);}
+      }));
+    } catch(e){toast(e.message,true);}
+  }
+
+  async function detail(id) {
+    try {
+      const d=await api(`/api/patient-profiles/${encodeURIComponent(id)}`),p=d.profile,visits=d.visits||[];
+      const branch=state.branches.find(b=>visits[0]?.branch===b.name)||{};
+      const adminControls=state.user.role==='admin'?(p.archivedAt
+        ?'<button class="btn btn-secondary btn-small" id="restoreProfile">Restore profile</button>'
+        :'<button class="btn btn-danger btn-small" id="archiveProfile">Archive profile</button>'):'';
+      const links=`<div class="patient-actions">
+        ${branch.mapLink?`<a class="btn btn-outline btn-small" href="${esc(branch.mapLink)}" target="_blank" rel="noopener">Directions ↗</a>`:''}
+        ${branch.reviewLink&&!p.archivedAt?'<button class="btn btn-outline btn-small" id="reviewProfile">Request Google review</button>':''}
+        ${adminControls}
+        ${state.user.role==='admin'?'<button class="btn btn-danger btn-small" id="deleteProfile">Permanently delete</button>':''}
+      </div>`;
+      $('connectDetail').innerHTML=`<section class="panel">
+        <div class="panel-head"><div><p class="eyebrow">PATIENT PROFILE</p><h2>${esc(p.patientName)} ${p.archivedAt?'<span class="pill">Archived</span>':''}</h2><p>☎ ${esc(p.phone)} · ${esc(p.patientLocation||'Location not added')}</p></div><span class="pill">${visits.length} visits</span></div>
+        ${links}
+        <form id="profileEdit" class="form-grid">
+          <div class="field"><label>Patient name</label><input name="patientName" value="${esc(p.patientName)}" required maxlength="90" ${p.archivedAt?'disabled':''}></div>
+          <div class="field"><label>Mobile number</label><input name="phone" value="${esc(p.phone)}" required ${p.archivedAt?'disabled':''}></div>
+          <div class="field"><label>Area / city</label><input name="patientLocation" value="${esc(p.patientLocation)}" maxlength="100" ${p.archivedAt?'disabled':''}></div>
+          <div class="field full"><label class="check-field"><input name="marketingConsent" type="checkbox" ${p.marketingConsent?'checked':''} ${p.archivedAt?'disabled':''}> Patient agreed to promotional WhatsApp updates</label><p class="helper">Service-related messages and promotional messages are different. Keep promotional consent off unless the patient agrees.</p></div>
+          <div class="field full"><button class="btn btn-primary" type="submit" ${p.archivedAt?'disabled':''}>Save profile changes</button></div>
+        </form>
+        <div class="divider"></div><div class="panel-head"><div><h2>Visit history</h2><p>Reception history only; not a clinical medical record.</p></div></div>
+        ${visits.length?`<div class="table-wrap"><table class="simple-table"><thead><tr><th>Date</th><th>Purpose</th><th>Branch</th><th>Follow-up</th></tr></thead><tbody>${visits.map(v=>`<tr><td>${fmtDate(v.visitDate)}${v.archivedAt?' · Archived':''}</td><td>${esc(v.purpose)}</td><td>${esc(v.branch)}</td><td>${esc(v.followUpStatus)}</td></tr>`).join('')}</tbody></table></div>`:emptyState('No visit history','This profile has no linked visits yet.')}
+      </section>`;
+
+      $('profileEdit').addEventListener('submit',async e=>{
+        e.preventDefault();const f=new FormData(e.target);
+        try {
+          await api(`/api/patient-profiles/${encodeURIComponent(id)}`,{method:'PATCH',body:JSON.stringify({patientName:f.get('patientName'),phone:f.get('phone'),patientLocation:f.get('patientLocation')})});
+          await api(`/api/patient-profiles/${encodeURIComponent(id)}/consent`,{method:'PATCH',body:JSON.stringify({consent:f.get('marketingConsent')==='on',source:'Patient profile'})});
+          toast('Patient profile and linked visit contacts updated.');await detail(id);
+        } catch(err){toast(err.message,true);}
+      });
+      $('archiveProfile')?.addEventListener('click',async()=>{
+        if(!confirm(`Archive ${p.patientName} and hide this profile and its active visits? You can restore it later.`))return;
+        try{await api(`/api/patient-profiles/${encodeURIComponent(id)}/archive`,{method:'PATCH',body:JSON.stringify({})});toast('Patient profile archived.');await detail(id);}
+        catch(e){toast(e.message,true);}
+      });
+      $('restoreProfile')?.addEventListener('click',async()=>{
+        if(!confirm(`Restore ${p.patientName} and its archived visits?`))return;
+        try{await api(`/api/patient-profiles/${encodeURIComponent(id)}/restore`,{method:'PATCH',body:JSON.stringify({})});toast('Patient profile restored.');await detail(id);}
+        catch(e){toast(e.message,true);}
+      });
+      $('deleteProfile')?.addEventListener('click',async()=>{
+        const typed=window.prompt(`Permanently delete ${p.patientName} and all linked visits, appointments and campaign recipient records? This cannot be undone. Type the patient's exact name to confirm.`);
+        if(typed===null)return;
+        try{await api(`/api/patient-profiles/${encodeURIComponent(id)}`,{method:'DELETE',body:JSON.stringify({confirmName:typed})});toast('Patient profile and linked records deleted.');$('connectDetail').innerHTML='';await search();}
+        catch(e){toast(e.message,true);}
+      });
+      $('reviewProfile')?.addEventListener('click',()=>openMessageComposer({patientName:p.patientName,phone:p.phone,branch:branch.name},state.messages.find(m=>m.title.toLowerCase().includes('review'))?._id));
+    } catch(e){toast(e.message,true);}
+  }
+  if(state.pendingProfileId){const id=state.pendingProfileId;state.pendingProfileId='';detail(id);}
 }
 
 async function renderCalendar(root){
   const month=today().slice(0,7);root.innerHTML=`<div class="page-heading"><div><p class="eyebrow">SCHEDULE & REMINDERS</p><h1>Calendar</h1><p>Appointments, visits and follow-ups.</p></div></div><section class="panel"><div class="toolbar"><label for="calendarMonth">Month</label><input id="calendarMonth" type="month" class="search-input" value="${month}" style="max-width:190px"></div><div id="calendarEvents" class="event-list">Loading calendar…</div></section><section class="panel"><div class="panel-head"><div><h2>Add appointment</h2><p>Administrative appointment details only.</p></div></div><form id="appointmentForm" class="form-grid"><div class="field"><label>Patient name</label><input name="patientName" required maxlength="90"></div><div class="field"><label>Phone</label><input name="phone" required inputmode="tel"></div><div class="field"><label>Date</label><input name="appointmentDate" type="date" required value="${today()}"></div><div class="field"><label>Time</label><input name="appointmentTime" type="time"></div><div class="field"><label>Branch</label><select name="branch">${state.branches.map(b=>`<option>${esc(b.name)}</option>`).join('')}</select></div><div class="field"><label>Reception note</label><input name="note" maxlength="240"></div><div class="field full"><button class="btn btn-primary" type="submit">＋ Save appointment</button></div></form></section>`;
-  async function load(){const m=$('calendarMonth').value||month;try{const data=await api(`/api/calendar?month=${encodeURIComponent(m)}`);$('calendarEvents').innerHTML=data.events.length?data.events.map(e=>{const canMessage=['Appointment','Follow-up'].includes(e.kind);const reminder=canMessage&&e.phone?`<button type="button" class="btn btn-outline btn-small" data-calendar-wa="${esc(e.phone)}" data-calendar-kind="${esc(e.kind)}" data-calendar-name="${esc(e.title)}" data-calendar-date="${esc(e.date)}">WhatsApp</button>`:'';return `<div class="event-row"><span class="event-date">${fmtDate(e.date)}</span><div><strong>${esc(e.title)}</strong><small>${esc(e.kind)}${e.time?' · '+esc(e.time):''}${e.branch?' · '+esc(e.branch):''}</small></div><span class="pill">${esc(e.status||e.kind)}</span>${reminder}</div>`;}).join(''):emptyState('Nothing scheduled','No calendar items were found for this month.');}catch(e){$('calendarEvents').textContent=e.message;}}
-  $('calendarMonth').addEventListener('change',load);await load();$('calendarEvents').addEventListener('click',e=>{const b=e.target.closest('[data-calendar-wa]');if(!b)return;const kind=b.dataset.calendarKind,name=b.dataset.calendarName,date=fmtDate(b.dataset.calendarDate);const message=`Dear ${name}, this is a friendly reminder from Saviour Ayush Hospital about your ${kind.toLowerCase()} on ${date}. Please reply if you need any assistance. 🙏`;window.open(waUrl(b.dataset.calendarWa,message),'_blank','noopener,noreferrer');});$('appointmentForm').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.target),payload=Object.fromEntries(f.entries());try{await api('/api/appointments',{method:'POST',body:JSON.stringify(payload)});toast('Appointment saved.');e.target.reset();$('calendarMonth').value=payload.appointmentDate.slice(0,7);await load();}catch(err){toast(err.message,true);}});
+  async function load(){const m=$('calendarMonth').value||month;try{const data=await api(`/api/calendar?month=${encodeURIComponent(m)}`);$('calendarEvents').innerHTML=data.events.length?data.events.map(e=>{const canMessage=['Appointment','Follow-up'].includes(e.kind);const reminder=canMessage&&e.phone?`<button type="button" class="btn btn-outline btn-small" data-calendar-wa="${esc(e.phone)}" data-calendar-kind="${esc(e.kind)}" data-calendar-name="${esc(e.title)}" data-calendar-date="${esc(e.date)}" data-calendar-time="${esc(e.time||'')}" data-calendar-branch="${esc(e.branch||'')}">WhatsApp</button>`:'';return `<div class="event-row"><span class="event-date">${fmtDate(e.date)}</span><div><strong>${esc(e.title)}</strong><small>${esc(e.kind)}${e.time?' · '+esc(e.time):''}${e.branch?' · '+esc(e.branch):''}</small></div><span class="pill">${esc(e.status||e.kind)}</span>${reminder}</div>`;}).join(''):emptyState('Nothing scheduled','No calendar items were found for this month.');}catch(e){$('calendarEvents').textContent=e.message;}}
+  $('calendarMonth').addEventListener('change',load);await load();$('calendarEvents').addEventListener('click',e=>{const b=e.target.closest('[data-calendar-wa]');if(!b)return;const kind=b.dataset.calendarKind,name=b.dataset.calendarName,date=b.dataset.calendarDate,time=b.dataset.calendarTime,branch=b.dataset.calendarBranch,template=state.messages.find(m=>kind==='Appointment'?m.title.toLowerCase().includes('appointment'):m.title.toLowerCase().includes('follow'));openMessageComposer({patientName:name,phone:b.dataset.calendarWa,appointmentDate:date,appointmentTime:time,branch},template?._id);});$('appointmentForm').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.target),payload=Object.fromEntries(f.entries());try{await api('/api/appointments',{method:'POST',body:JSON.stringify(payload)});toast('Appointment saved.');e.target.reset();$('calendarMonth').value=payload.appointmentDate.slice(0,7);await load();}catch(err){toast(err.message,true);}});
 }
 
 async function renderDiary(root){
@@ -399,7 +511,7 @@ async function renderCampaigns(root){
   async function saveCampaign(){try{const result=await api('/api/campaigns',{method:'POST',body:JSON.stringify({title:$('campaignTitle').value,message:$('campaignMessage').value,kind:$('campaignKind').value,targetMode:$('campaignMode').value,mediaAssetId:$('campaignMedia').value,recipients:state.campaignRecipients})});toast(`Campaign draft saved with ${result.recipientCount} recipients.`);await renderCampaigns(root);const row=root.querySelector('.message-row');if(row)row.scrollIntoView({behavior:'smooth',block:'center'});}catch(e){toast(e.message,true);}}
 }
 
-async function renderReports(root){const d=await api('/api/reports');const max=Math.max(1,...d.monthly.map(x=>x.visits));root.innerHTML=`<div class="page-heading"><div><p class="eyebrow">HOSPITAL OVERVIEW</p><h1>Reports</h1><p>Reception activity by month, branch and enquiry purpose.</p></div></div><div class="stat-grid">${statCard('Unique profiles',d.profiles,'♙','People saved in Patient Connect')}${statCard('Returning profiles',d.returningProfiles,'↻','Profiles with more than one visit')}${statCard('Marketing opt-ins',d.marketingOptIns,'✉','Recorded WhatsApp consent')}</div><section class="panel"><div class="panel-head"><div><h2>Monthly visits</h2><p>Last 12 months with recorded activity</p></div></div>${d.monthly.map(m=>`<div class="bar-row"><span>${esc(m.month)}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.max(2,(m.visits/max)*100)}%"></div></div><strong>${m.visits}</strong></div>`).join('')||emptyState('No report data','Visit activity will appear here.')}</section><div class="two-col"><section class="panel"><h2>Branch-wise visits</h2>${d.branches.map(b=>`<div class="event-row"><strong>${esc(b.branch)}</strong><span>${b.visits} visits</span></div>`).join('')||'No branch data'}</section><section class="panel"><h2>Enquiry purpose</h2>${d.purposes.map(p=>`<div class="event-row"><strong>${esc(p.purpose)}</strong><span>${p.visits}</span></div>`).join('')||'No purpose data'}</section></div>`;}
+async function renderReports(root){const d=await api('/api/reports');const max=Math.max(1,...d.monthly.map(x=>x.visits));root.innerHTML=`<div class="page-heading"><div><p class="eyebrow">HOSPITAL OVERVIEW</p><h1>Reports</h1><p>Reception activity by month, branch and enquiry purpose.</p></div></div><div class="stat-grid">${statCard('Unique profiles',d.profiles,'♙','People saved in Patients')}${statCard('Returning profiles',d.returningProfiles,'↻','Profiles with more than one visit')}${statCard('Marketing opt-ins',d.marketingOptIns,'✉','Recorded WhatsApp consent')}</div><section class="panel"><div class="panel-head"><div><h2>Monthly visits</h2><p>Last 12 months with recorded activity</p></div></div>${d.monthly.map(m=>`<div class="bar-row"><span>${esc(m.month)}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.max(2,(m.visits/max)*100)}%"></div></div><strong>${m.visits}</strong></div>`).join('')||emptyState('No report data','Visit activity will appear here.')}</section><div class="two-col"><section class="panel"><h2>Branch-wise visits</h2>${d.branches.map(b=>`<div class="event-row"><strong>${esc(b.branch)}</strong><span>${b.visits} visits</span></div>`).join('')||'No branch data'}</section><section class="panel"><h2>Enquiry purpose</h2>${d.purposes.map(p=>`<div class="event-row"><strong>${esc(p.purpose)}</strong><span>${p.visits}</span></div>`).join('')||'No purpose data'}</section></div>`;}
 
 
 async function renderSettings(root) {
@@ -407,7 +519,7 @@ async function renderSettings(root) {
   state.branches = branchData.branches;
   root.innerHTML = `<div class="page-heading"><div><p class="eyebrow">ADMINISTRATION</p><h1>Settings</h1><p>Manage branch information and staff access.</p></div></div>
     <div class="notice warning">Use the exact branch address and Google Maps share link. These details can appear in WhatsApp direction messages. Do not enter real patient information in screenshots or public places.</div>
-    <section class="panel"><div class="panel-head"><div><h2>Hospital branches</h2><p>These names appear in the patient registration form.</p></div></div><form id="branchesForm" class="form-grid">${state.branches.map((b,i)=>`<div class="field full"><label>Branch ${i+1} name</label><input name="name" data-branch-index="${i}" value="${esc(b.name)}" required maxlength="70"></div><div class="field"><label>Full address</label><input name="address" data-branch-index="${i}" value="${esc(b.address)}" maxlength="180" placeholder="Street, area, city, PIN"></div><div class="field"><label>Google Maps link</label><input name="mapLink" data-branch-index="${i}" value="${esc(b.mapLink)}" maxlength="300" placeholder="https://maps.app.goo.gl/…"></div><div class="field"><label>Reception phone</label><input name="phone" data-branch-index="${i}" value="${esc(b.phone)}" maxlength="20" placeholder="Phone number"></div><div class="field full"><div class="divider"></div></div>`).join('')}<div class="field full"><button type="submit" class="btn btn-primary">Save branch details</button></div></form></section>
+    <section class="panel"><div class="panel-head"><div><h2>Hospital branches</h2><p>These names appear in the patient registration form.</p></div></div><form id="branchesForm" class="form-grid">${state.branches.map((b,i)=>`<div class="field full"><label>Branch ${i+1} name</label><input name="name" data-branch-index="${i}" value="${esc(b.name)}" required maxlength="70"></div><div class="field"><label>Full address</label><input name="address" data-branch-index="${i}" value="${esc(b.address)}" maxlength="180" placeholder="Street, area, city, PIN"></div><div class="field"><label>Google Maps directions link</label><input name="mapLink" data-branch-index="${i}" value="${esc(b.mapLink)}" maxlength="300" placeholder="https://maps.app.goo.gl/…"></div><div class="field"><label>Google review link</label><input name="reviewLink" data-branch-index="${i}" value="${esc(b.reviewLink||'')}" maxlength="300" placeholder="https://g.page/r/…/review"></div><div class="field"><label>Reception phone</label><input name="phone" data-branch-index="${i}" value="${esc(b.phone)}" maxlength="20" placeholder="Phone number"></div><div class="field full"><div class="divider"></div></div>`).join('')}<div class="field full"><button type="submit" class="btn btn-primary">Save branch details</button></div></form></section>
     <section class="panel"><div class="panel-head"><div><h2>Staff accounts</h2><p>Create separate logins for your aunty and sister. Never share one login.</p></div></div><form id="staffForm" class="form-grid"><div class="field"><label for="staffName">Staff member name</label><input id="staffName" required maxlength="60" placeholder="e.g. Reception Staff"></div><div class="field"><label for="staffUsername">Username</label><input id="staffUsername" required maxlength="40" placeholder="e.g. reception1"></div><div class="field full"><label for="staffPassword">Temporary password (12+ characters)</label><input id="staffPassword" type="password" required minlength="12" autocomplete="new-password"></div><div class="field full"><button type="submit" class="btn btn-primary">＋ Create staff login</button></div></form><div class="divider"></div><div id="staffList">${staffData.users.map(u => `<div class="staff-row"><div><strong>${esc(u.displayName)} ${u.role==='admin'?'(Admin)':''}</strong><small>@${esc(u.username)} · ${u.active?'Active':'Disabled'}</small></div>${u.role==='staff'?`<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-outline btn-small" data-reset-staff="${esc(u._id)}">Reset password</button><button class="btn ${u.active?'btn-outline':'btn-secondary'} btn-small" data-toggle-staff="${esc(u._id)}" data-active="${u.active}">${u.active?'Disable':'Enable'}</button></div>`:''}</div>`).join('')}</div></section>
     <section class="panel"><div class="panel-head"><div><h2>Data export</h2><p>Download a CSV copy of the patient register for your own backup.</p></div></div><div class="form-actions"><a class="btn btn-outline" href="/api/export.csv">⬇ Download patient CSV</a><a class="btn btn-primary" href="/api/export/backup.json">⬇ Download full JSON backup</a></div><p class="helper">Keep the JSON backup private. It contains patient contact data and password hashes.</p></section>
     <section class="panel"><div class="panel-head"><div><h2>Backup status</h2><p>Manual backup is available without adding a payment card.</p></div></div><div class="notice warning">Automatic cloud backups are not enabled because this Cloudflare deployment has no R2 storage connected. Use the full JSON backup above regularly and keep it in a private, secure location.</div></section>
@@ -434,7 +546,7 @@ async function saveBranches(event) {
   const inputs = [...$('branchesForm').querySelectorAll('[data-branch-index]')];
   const branches = state.branches.map((b,i) => {
     const get = name => inputs.find(el => Number(el.dataset.branchIndex)===i && el.name===name)?.value || '';
-    return { name:get('name'), address:get('address'), mapLink:get('mapLink'), phone:get('phone') };
+    return { name:get('name'), address:get('address'), mapLink:get('mapLink'), reviewLink:get('reviewLink'), phone:get('phone') };
   });
   const button = event.submitter; setBusy(button,true,'Saving…');
   try { const result = await api('/api/branches',{method:'PUT',body:JSON.stringify({branches})}); state.branches=result.branches; toast('Branch details saved.'); }
