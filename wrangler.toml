@@ -14,7 +14,7 @@ run_worker_first = ["/api/*"]
 [[d1_databases]]
 binding = "DB"
 database_name = "saviour-reception-db-v2"
-database_id = "REPLACE_WITH_NEW_D1_DATABASE_ID"
+database_id = "a1608731-5090-4f17-9f74-a1d6700fa675"
 
 [triggers]
 # Daily at 08:00 India Standard Time (02:30 UTC).
