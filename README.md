@@ -1,4 +1,4 @@
-# Saviour Ayush Hospital — Reception Workspace V2.1.0
+# Saviour Ayush Hospital — Reception Workspace V2.1.1
 
 A mobile-friendly shared reception workspace with two hosting paths:
 
@@ -7,9 +7,16 @@ A mobile-friendly shared reception workspace with two hosting paths:
 
 The two hosts run the same browser app and expose the same reception API shape. They use separate databases; data is not mirrored automatically between Cloudflare and Koyeb.
 
-> **Deployment status:** This package is based on the uploaded V2.0.1 repository and contains the V2.1.0 patient and communication upgrade. It has not been pushed to GitHub or deployed automatically. The `wrangler.toml` is prefilled for the isolated V2 test Worker and its existing test D1 database. It does not reference the old V1.1 database.
+> **Deployment status:** This package is based on the uploaded V2.0.1 repository and contains the V2.1.1 patient and communication upgrade. It has not been pushed to GitHub or deployed automatically. The `wrangler.toml` is prefilled for the isolated V2 test Worker and its existing test D1 database. It does not reference the old V1.1 database.
 
-## Features in V2.1.0
+## Features in V2.1.1
+
+### V2.1.1 add-patient workflow
+
+- Five required fields remain unchanged. Optional Area / city and Reception note fields are available.
+- Existing patient lookup fills the saved area / city when a family member is selected.
+- WhatsApp-after-save is enabled by default and offers a template selector. The editable composer opens after a successful save. The receptionist still manually opens WhatsApp and presses Send.
+- No additional D1 migration is required for this patch.
 
 - Shared patient visit register, separate staff accounts, branch settings and follow-up workflow. The normal registration form asks only for patient name, mobile number, visit date, purpose and branch.
 - A dedicated Patients directory with mobile-number-first search, separate family profiles, profile editing, linked visit history, administrator archive/restore and exact-name-confirmed permanent deletion. A phone number is **not unique**: family members sharing a number remain separate people.
@@ -82,7 +89,7 @@ Do **not** rerun `schema.sql` on an existing database. Do **not** run `0002_v2.s
 
 Visit edit access is available to signed-in staff. Archiving and restoring are admin-only and reversible. Archived records disappear from the normal register and reports; they remain in the full JSON backup.
 
-### Current: upgrade V2.0.1 to V2.1.0
+### Current: upgrade V2.0.1 to V2.1.1
 
 This is the required one-time migration for the existing Cloudflare V2.0.1 test database. It adds patient-profile archive fields and seeds the Google review message template. It does not recreate tables or replace existing patient, visit, staff or settings rows.
 
@@ -220,7 +227,7 @@ Use `--local` for a local Wrangler D1 database. Confirm the target database name
 - `src/index.js` — Cloudflare Workers API, D1 queries, auth, R2 media and backups.
 - `schema.sql` — full V2 schema for a brand-new database.
 - `migrations/0002_v2.sql` — one-time additive V1.1-to-V2 migration for the existing database.
-- `migrations/0004_professional_patient_messages.sql` — one-time V2.0.1-to-V2.1.0 profile archive and Google review-template migration.
+- `migrations/0004_professional_patient_messages.sql` — one-time V2.0.1-to-V2.1.1 profile archive and Google review-template migration.
 - `wrangler.toml` — safe separate Cloudflare deployment placeholder.
 - `Dockerfile` — Koyeb container entry point.
 - `koyeb/server.js` — Node.js/Express/MongoDB implementation.

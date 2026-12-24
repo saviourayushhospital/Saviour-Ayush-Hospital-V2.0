@@ -200,17 +200,33 @@ function emptyState(title, text) { return `<div class="empty-state"><div class="
 
 function renderAddPatient(root) {
   const branches = state.branches.length ? state.branches : [{name:'Main Branch'}];
+  const preferredTemplate = state.messages.find(m => /thank you for visiting/i.test(m.title))
+    || state.messages.find(m => /enquiry received/i.test(m.title))
+    || state.messages[0];
+  const templateOptions = state.messages.length
+    ? state.messages.map(m => `<option value="${esc(m._id)}" ${String(m._id)===String(preferredTemplate?._id)?'selected':''}>${esc(m.title)}</option>`).join('')
+    : '<option value="">No active WhatsApp templates</option>';
   root.innerHTML = `
-    <div class="page-heading"><div><p class="eyebrow">PATIENT REGISTRATION</p><h1>New patient visit</h1><p>Register a visitor or enquiry using only the details reception needs.</p></div></div>
-    <section class="panel registration-panel"><div class="panel-head"><div><h2>Patient details</h2><p>Only five basic fields. Appointments and follow-ups are managed separately.</p></div></div>
+    <div class="page-heading"><div><p class="eyebrow">PATIENT REGISTRATION</p><h1>New patient visit</h1><p>Register a visitor, keep useful reception details and prepare a message in one flow.</p></div></div>
+    <section class="panel registration-panel"><div class="panel-head"><div><h2>Patient details</h2><p>Five required fields. Add the extra details only when useful.</p></div></div>
       <form id="patientForm" class="form-grid registration-form">
-        <div class="field"><label for="patientPhone">Mobile number <span class="required-mark">*</span></label><input id="patientPhone" required inputmode="tel" maxlength="20" autocomplete="tel" placeholder="Enter mobile number"><p class="helper">Enter the 10-digit number or include +91. We check for existing profiles first.</p></div>
+        <div class="field"><label for="patientPhone">Mobile number <span class="required-mark">*</span></label><input id="patientPhone" required inputmode="tel" maxlength="20" autocomplete="tel" placeholder="Enter 10-digit number or +91"><p class="helper">We check for existing profiles. Family members can share one number.</p></div>
         <div class="field"><label for="patientName">Patient name <span class="required-mark">*</span></label><input id="patientName" required maxlength="90" autocomplete="name" placeholder="Enter full name"></div>
-        <div class="field full hidden" id="profileMatchWrap"><label for="profileMatch">Matching profiles found</label><select id="profileMatch" class="search-input"></select><p class="helper">A family may share one number. Select the correct person, or create a separate profile.</p></div>
+        <div class="field full hidden" id="profileMatchWrap"><label for="profileMatch">Matching patient profiles</label><select id="profileMatch" class="search-input"></select><p class="helper">Choose the correct family member, or create a separate profile.</p></div>
         <div class="field"><label for="visitDate">Visit date <span class="required-mark">*</span></label><input id="visitDate" type="date" required value="${today()}"></div>
         <div class="field"><label for="purpose">Purpose of visit <span class="required-mark">*</span></label><select id="purpose" required><option value="">Select purpose</option><option>General Enquiry</option><option>Treatment Enquiry</option><option>Appointment</option><option>Existing Patient</option><option>Other</option></select></div>
-        <div class="field"><label for="branch">Hospital branch <span class="required-mark">*</span></label><select id="branch" required>${branches.map(b => `<option value="${esc(b.name)}">${esc(b.name)}</option>`).join('')}</select></div>
-        <div class="field full"><div class="form-actions"><button type="button" class="btn btn-outline" id="clearPatientForm">Clear form</button><button type="submit" class="btn btn-primary" id="savePatientBtn">Save patient</button></div></div>
+        <div class="field full"><label for="branch">Hospital branch <span class="required-mark">*</span></label><select id="branch" required>${branches.map(b => `<option value="${esc(b.name)}">${esc(b.name)}</option>`).join('')}</select></div>
+        <div class="field full registration-subhead"><h3>Additional details <span>Optional</span></h3><p>Only add these when they help the reception team.</p></div>
+        <div class="field"><label for="patientLocation">Area / city</label><input id="patientLocation" maxlength="100" autocomplete="address-level2" placeholder="e.g. Tirupati"></div>
+        <div class="field"><label for="shortNote">Reception note</label><input id="shortNote" maxlength="240" placeholder="A short administrative note (optional)"></div>
+        <div class="field full whatsapp-after-save">
+          <div class="whatsapp-heading"><span class="whatsapp-mark">↗</span><div><strong>WhatsApp after registration</strong><p>Prepare a personalised message as soon as the patient is saved.</p></div></div>
+          <label class="check-field"><input id="prepareWhatsApp" type="checkbox" ${state.messages.length?'checked':''} ${state.messages.length?'':'disabled'}> Open message composer after saving</label>
+          <div class="field"><label for="messageAfterSave">Message template</label><select id="messageAfterSave" class="search-input" ${state.messages.length?'':'disabled'}>${templateOptions}</select></div>
+          <p class="helper">The message will be editable. WhatsApp opens after you review it, and reception staff must press Send there.</p>
+          ${state.messages.length?'':'<p class="helper">No active templates are available. Add a template in WhatsApp Messages first.</p>'}
+        </div>
+        <div class="field full"><div class="form-actions"><button type="button" class="btn btn-outline" id="clearPatientForm">Clear form</button><button type="submit" class="btn btn-primary" id="savePatientBtn">Save patient & continue</button></div></div>
       </form>
       <div id="saveSuccess" class="notice hidden" style="margin-top:16px"></div>
     </section>`;
@@ -227,7 +243,7 @@ function renderAddPatient(root) {
         $('profileMatchWrap').classList.toggle('hidden',!matches.length);
         if(matches.length){
           $('profileMatch').innerHTML='<option value="">＋ Create a separate patient profile</option>'+matches.map(p=>`<option value="${esc(p.id)}">${esc(p.patientName)} · ${esc(p.phone)}</option>`).join('');
-          $('profileMatch').onchange=()=>{const p=matches.find(x=>x.id===$('profileMatch').value);if(p){$('patientName').value=p.patientName;$('patientName').readOnly=true;}else{$('patientName').readOnly=false;}};
+          $('profileMatch').onchange=()=>{const p=matches.find(x=>x.id===$('profileMatch').value);if(p){$('patientName').value=p.patientName;$('patientName').readOnly=true;$('patientLocation').value=p.patientLocation||'';}else{$('patientName').readOnly=false;$('patientLocation').value='';}};
         }
       }catch(err){toast(err.message,true);}
     },350);
@@ -285,19 +301,28 @@ function updateMessagePreview() {
 async function savePatient(event) {
   event.preventDefault();
   const button=$('savePatientBtn');setBusy(button,true,'Saving…');
+  const prepareWhatsApp=$('prepareWhatsApp')?.checked===true;
+  const selectedTemplateId=$('messageAfterSave')?.value||'';
   try{
     const payload={
       patientName:$('patientName').value.trim(),phone:$('patientPhone').value.trim(),visitDate:$('visitDate').value,
       purpose:$('purpose').value,branch:$('branch').value,profileId:$('profileMatch')?.value||'',
-      appointmentDate:null,followUpDate:null,followUpStatus:'Not needed',patientLocation:'',shortNote:'',marketingConsent:false
+      appointmentDate:null,followUpDate:null,followUpStatus:'Not needed',
+      patientLocation:$('patientLocation')?.value.trim()||'',shortNote:$('shortNote')?.value.trim()||'',marketingConsent:false
     };
     const result=await api('/api/patients',{method:'POST',body:JSON.stringify(payload)});
-    const record=result.patient;$('saveSuccess').classList.remove('hidden');
+    const record=result.patient;
+    const savedPatient={patientName:record.patientName,phone:record.phone,branch:record.branch};
+    $('saveSuccess').classList.remove('hidden');
     $('saveSuccess').innerHTML=`<strong>Patient saved successfully.</strong> ${esc(record.patientName)} has been added to the shared register.<div class="patient-actions" style="margin-top:10px;justify-content:flex-start"><button type="button" class="btn btn-outline btn-small" id="openSavedProfile">Open patient profile</button><button type="button" class="btn btn-secondary btn-small" id="messageSavedPatient">Prepare WhatsApp message</button></div>`;
     $('openSavedProfile').addEventListener('click',async()=>{state.pendingProfileId=result.profileId;await showView('connect');});
-    $('messageSavedPatient').addEventListener('click',()=>openMessageComposer({patientName:record.patientName,phone:record.phone,branch:record.branch}));
-    toast('Patient saved. Other staff can now see this record.');
+    $('messageSavedPatient').addEventListener('click',()=>openMessageComposer(savedPatient,selectedTemplateId));
+    toast('Patient saved successfully.');
     $('patientForm').reset();$('patientName').readOnly=false;$('visitDate').value=today();$('profileMatchWrap').classList.add('hidden');$('profileMatch').replaceChildren();
+    if(prepareWhatsApp){
+      if(state.messages.length)openMessageComposer(savedPatient,selectedTemplateId);
+      else toast('Patient saved. Add a WhatsApp template to prepare a message.',true);
+    }
   }catch(err){toast(err.message,true);}
   finally{setBusy(button,false);}
 }

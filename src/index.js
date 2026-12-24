@@ -81,13 +81,15 @@ app.post('/api/patients',auth,async(req,res)=>{
     if(!branch)return res.status(400).json({error:'Select a branch.'});
     const appt=validDate(b.appointmentDate,true),follow=validDate(b.followUpDate,true);
     if(appt===undefined||follow===undefined)return res.status(400).json({error:'Check the appointment or follow-up date.'});
-    const normalized=normalizePhone(phone); let profileId=clean(b.profileId,80);
+    const normalized=normalizePhone(phone); let profileId=clean(b.profileId,80),patientLocation=clean(b.patientLocation,100);
     if(profileId){
       const profile=await env.DB.prepare('SELECT * FROM patient_profiles WHERE id=?').bind(profileId).first();
       if(!profile)return res.status(404).json({error:'Selected patient profile was not found. Search again.'});
       if(profile.archived_at)return res.status(409).json({error:'This patient profile is archived. Restore it before adding a new visit.'});
       if(profile.patient_name!==name)return res.status(400).json({error:'The selected profile name is fixed for this visit. Edit the patient profile first if the name needs correction.'});
       if(profile.normalized_phone!==normalized)return res.status(400).json({error:'The selected patient does not match this phone number.'});
+      patientLocation=patientLocation||profile.patient_location||'';
+      if(patientLocation!==(profile.patient_location||'')){const updated=nowISO();await env.DB.batch([env.DB.prepare('UPDATE patient_profiles SET patient_location=?,updated_at=? WHERE id=?').bind(patientLocation,updated,profileId),env.DB.prepare('UPDATE patients SET patient_location=? WHERE profile_id=?').bind(patientLocation,profileId)]);}
       if(b.marketingConsent===true&&!profile.marketing_consent)await env.DB.prepare('UPDATE patient_profiles SET marketing_consent=1,consent_at=?,consent_source=?,updated_at=? WHERE id=?').bind(nowISO(),'Reception form',nowISO(),profileId).run();
     } else {
       profileId=randomUUID();
@@ -100,7 +102,7 @@ app.post('/api/patients',auth,async(req,res)=>{
         name,
         phone,
         normalized,
-        clean(b.patientLocation, 100),
+        patientLocation,
         null,
         null,
         consent ? 1 : 0,
@@ -112,7 +114,7 @@ app.post('/api/patients',auth,async(req,res)=>{
     }
     const id=randomUUID(),created=nowISO(),status=['Not needed','Pending','Contacted','Completed'].includes(b.followUpStatus)?b.followUpStatus:'Not needed';
     await env.DB.prepare('INSERT INTO patients(id,profile_id,patient_name,phone,visit_date,purpose,branch,patient_location,appointment_date,follow_up_date,follow_up_status,short_note,created_by,created_by_name,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-      .bind(id,profileId,name,phone,visit,purpose,branch,clean(b.patientLocation,100),appt,follow,status,clean(b.shortNote,240),req.user.id,req.user.display_name,created).run();
+      .bind(id,profileId,name,phone,visit,purpose,branch,patientLocation,appt,follow,status,clean(b.shortNote,240),req.user.id,req.user.display_name,created).run();
     if(appt){await env.DB.prepare('INSERT INTO appointments(id,profile_id,patient_name,phone,appointment_date,appointment_time,branch,status,note,created_by,created_by_name,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
       .bind(randomUUID(),profileId,name,phone,appt,clean(b.appointmentTime,10),branch,'Scheduled','',req.user.id,req.user.display_name,created,created).run();}
     await audit('patient.visit.created','visit',id,`Patient visit registered at ${branch}`,req.user);

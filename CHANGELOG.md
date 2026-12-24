@@ -1,3 +1,12 @@
+## 2.1.1 — Add-patient workflow improvement
+
+- Added optional patient area/city and reception note fields to registration.
+- Selecting an existing family profile now fills its saved area/city.
+- Registration now includes a WhatsApp-after-save option, enabled by default, with a template selector.
+- After a successful save, the editable WhatsApp composer opens automatically when that option is enabled. Reception staff still open WhatsApp and press Send manually.
+- Passed optional patient location and reception notes to the existing D1/MongoDB fields; no database migration is required.
+- Updated the service-worker cache version so the browser fetches the new frontend assets.
+
 # Changelog
 
 ## 2.1.0 — Patient profiles and communication polish

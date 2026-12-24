@@ -1,0 +1,34 @@
+Saviour Ayush Hospital V2.1.1 — Add Patient Patch
+
+Apply this patch to your existing V2.1.0 repository by extracting it and replacing files at the same paths.
+Do not delete other repository files.
+
+Changed files:
+- public/app.js
+- public/styles.css
+- public/sw.js
+- src/index.js
+- koyeb/server.js
+- package.json
+- VERSION
+- wrangler.toml
+- README.md
+- START_HERE.md
+- CHANGELOG.md
+
+No new D1 migration is required for this patch. It uses the existing patient_location and short_note columns from the V2 schema. Do not rerun migration 0004.
+
+After replacing files:
+1. Commit and push the changes to your existing GitHub deployment branch.
+2. Wait for the Cloudflare deployment to report success.
+3. Open the app and press Ctrl+Shift+R (or clear the app's site cache) to load the new service-worker cache version.
+4. Test with a fictional patient first.
+
+Expected workflow:
+- The five current required fields remain required.
+- Area / city and Reception note are optional.
+- Existing profile selection fills the saved Area / city.
+- WhatsApp after registration is enabled by default and offers a saved-template selector.
+- After saving, an editable composer opens. The receptionist reviews the message, clicks Open WhatsApp, then taps Send in WhatsApp.
+
+This patch does not change the live Worker, D1 database, GitHub repository, or deployment by itself.

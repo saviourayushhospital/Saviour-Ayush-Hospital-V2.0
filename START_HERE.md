@@ -1,10 +1,10 @@
-# Start here — Saviour Ayush Hospital V2.1.0
+# Start here — Saviour Ayush Hospital V2.1.1
 
 This replacement repository is based on your uploaded V2.0.1 source. It keeps **Cloudflare Workers + D1 as the primary deployment** and retains **Koyeb + MongoDB as an optional independent deployment**. Preparing this ZIP does not change your running Worker, D1 database or GitHub repository.
 
-## What changed in V2.1.0
+## What changed in V2.1.1
 
-| Area | V2.1.0 change |
+| Area | V2.1.1 change |
 |---|---|
 | Patients | Mobile-first lookup; separate profiles for family members sharing a phone |
 | Patient details | Simple profile with edit, visit history, archive, restore and administrator-only permanent deletion |
@@ -33,7 +33,7 @@ The app does not automatically send WhatsApp messages. Staff review the message 
 
    Or open Cloudflare Dashboard → D1 → `saviour-reception-db-v2` → Console, paste the contents of `migrations/0004_professional_patient_messages.sql`, and run it once.
 
-5. Replace the files in your connected GitHub repository with this V2.1.0 project and commit to the deployment branch. Cloudflare Pages/Workers integration should deploy the updated files according to your existing setup.
+5. Replace the files in your connected GitHub repository with this V2.1.1 project and commit to the deployment branch. Cloudflare Pages/Workers integration should deploy the updated files according to your existing setup.
 6. Test with fictional records before entering real patient information. Use the checklist below.
 
 **Do not run `schema.sql` on your existing database. Do not rerun migrations 0002 or 0003. Run migration 0004 exactly once only.** For a completely new D1 database, run `schema.sql` once instead; do not run migration 0004 after the new schema.
@@ -69,3 +69,9 @@ For each branch, open Settings and paste that branch's Google Maps directions li
 - [ ] Download a new full JSON backup and confirm you can restore it to a separate test database.
 
 Run `npm run check` for JavaScript syntax checks. These checks do not replace testing against your actual Cloudflare D1 and Koyeb MongoDB environments.
+
+## V2.1.1 add-patient update
+
+If you are already running V2.1.0, this is a frontend and API patch. Replace the changed files from the V2.1.1 patch ZIP in their matching folders and redeploy. **No additional D1 SQL migration is required**: `patient_location` and `short_note` already exist in the V2 schema, and migration 0004 remains the one-time V2.1.0 migration you already applied.
+
+The Add Patient form now includes optional Area / city and Reception note fields. WhatsApp preparation is enabled by default and lets reception choose a saved template; after saving, an editable message composer opens. Staff still review the message, click Open WhatsApp, and press Send manually.

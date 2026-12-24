@@ -59,3 +59,20 @@ body{background:linear-gradient(135deg,#fcfafd 0%,#f8f5fa 100%);color:var(--ink)
 /* V2.1 professional patient and WhatsApp workflows */
 .message-content{min-width:0}.message-row .patient-actions{align-items:flex-start}.message-row .btn{white-space:nowrap}.modal-card.edit-visit-card .field textarea{min-height:150px;line-height:1.55}.patient-card.is-archived{background:#fbf9fc}.patient-actions a.btn{white-space:nowrap}
 @media(max-width:720px){.message-row{grid-template-columns:1fr}.message-row .patient-actions{justify-content:flex-start}.message-row .btn{flex:1}.modal-backdrop{padding:10px}.modal-card.edit-visit-card{width:100%}}
+
+/* V2.1.1 — streamlined registration and WhatsApp handoff */
+.registration-subhead{border-top:1px solid #eee7f0;padding-top:16px;margin-top:2px}
+.registration-subhead h3{font-size:13px;margin:0;color:#3b2b43;display:flex;align-items:center;gap:8px}
+.registration-subhead h3 span{font-size:10px;font-weight:700;color:#8a7891;background:#f3eef5;border-radius:99px;padding:4px 8px}
+.registration-subhead p{font-size:11px;color:var(--muted);margin:4px 0 0}
+.whatsapp-after-save{border:1px solid #e6dbea;background:linear-gradient(135deg,#fcf9fd,#fffdf8);border-radius:14px;padding:15px;gap:11px}
+.whatsapp-heading{display:flex;align-items:center;gap:11px}
+.whatsapp-heading strong{font-size:13px;color:#3b2b43}
+.whatsapp-heading p{font-size:11px;color:var(--muted);margin:3px 0 0}
+.whatsapp-mark{width:34px;height:34px;display:grid;place-items:center;border-radius:11px;background:#f0eaf4;color:#5b3b6c;font-weight:800;font-size:17px}
+.whatsapp-after-save .check-field{align-items:center;background:#fff;border:1px solid #eee7f0;border-radius:10px;padding:10px}
+.whatsapp-after-save .check-field input{accent-color:#5b3b6c;width:16px;height:16px}
+.whatsapp-after-save .field{gap:6px}
+.whatsapp-after-save .field select{min-height:44px}
+@media(max-width:720px){.whatsapp-after-save{padding:12px}.registration-subhead{padding-top:12px}}
+.whatsapp-after-save .check-field input{width:16px;min-height:16px;flex:0 0 16px;margin:0}

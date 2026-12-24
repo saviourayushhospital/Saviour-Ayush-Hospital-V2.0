@@ -1,6 +1,6 @@
 {
   "name": "saviour-ayush-hospital-reception",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "private": true,
   "type": "module",
   "description": "Saviour Ayush Hospital reception workspace \u2014 Cloudflare Workers + D1 primary; optional Koyeb + MongoDB",
