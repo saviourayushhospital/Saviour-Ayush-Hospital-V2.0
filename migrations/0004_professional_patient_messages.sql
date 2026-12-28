@@ -1,5 +1,5 @@
--- V2.1.0 professional patient and communication upgrade.
--- Apply ONCE to an existing V2.0.1 D1 database before deploying this release.
+-- Legacy additive migration: add patient profile archiving and message refinements.
+-- Run once only when the listed columns and indexes are not already present.
 -- All changes are additive; existing profiles, visits, messages and staff are preserved.
 ALTER TABLE patient_profiles ADD COLUMN archived_at TEXT;
 ALTER TABLE patient_profiles ADD COLUMN archived_by TEXT;

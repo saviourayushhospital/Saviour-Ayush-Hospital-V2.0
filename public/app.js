@@ -5,9 +5,11 @@ const today = () => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',yea
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtDate = (v) => {
   if (!v) return '—';
-  const d = new Date(v);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString('en-IN', { day:'2-digit', month:'short', year:'numeric' });
+  const part = String(v).slice(0, 10);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(part);
+  if (!match) return '—';
+  const d = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12, 0, 0);
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-IN', { day:'2-digit', month:'short', year:'numeric' });
 };
 const shortDate = (v) => v ? new Date(v).toISOString().slice(0,10) : '';
 
@@ -170,7 +172,9 @@ async function showView(view) {
 }
 
 async function renderDashboard(root) {
-  const [summary, patientData] = await Promise.all([api('/api/summary'), api('/api/patients')]);
+  const requests=[api('/api/summary'),api('/api/patients')];
+  if(state.user.role==='admin')requests.push(api('/api/owner/overview'));
+  const [summary,patientData,owner] = await Promise.all(requests);
   setCurrentPatients(patientData.patients);
   const recent = patientData.patients.slice(0,5);
   root.innerHTML = `
@@ -181,6 +185,7 @@ async function renderDashboard(root) {
       ${statCard('Total visits', summary.total, '♙', 'All saved visit records')}
       ${statCard('Follow-ups pending', summary.pending, '↻', 'Need attention', true)}
     </div>
+    ${owner?`<section class="owner-overview"><div class="owner-overview-head"><div><p class="eyebrow">OWNER COMMAND CENTRE</p><h2>Hospital at a glance</h2><p>Operational view across your branches · Last 30 days where noted</p></div><span class="owner-mark">SA</span></div><div class="owner-metrics"><div class="owner-metric"><span>Appointments today</span><strong>${owner.todayAppointments}</strong></div><div class="owner-metric"><span>Coming 7 days</span><strong>${owner.upcomingAppointments}</strong></div><div class="owner-metric"><span>New profiles this month</span><strong>${owner.newProfiles}</strong></div><div class="owner-metric"><span>Open reception tasks</span><strong>${owner.openTasks}</strong></div></div><div class="owner-branches"><div><strong>Branch activity</strong><span>Visits in the last 30 days</span></div>${owner.branchActivity.length?owner.branchActivity.map(b=>{const max=Math.max(1,...owner.branchActivity.map(x=>x.visits));return `<div class="owner-branch-row"><span>${esc(b.branch)}</span><div class="owner-track"><i style="width:${Math.max(3,b.visits/max*100)}%"></i></div><b>${b.visits}</b></div>`;}).join(''):'<p class="helper">Branch activity will appear here after visits are recorded.</p>'}</div></section>`:''}
     <section class="panel"><div class="panel-head"><div><h2>Quick actions</h2><p>Common reception tasks</p></div></div><div class="quick-grid">
       <button class="quick-action" data-action="go-add"><span class="quick-icon">＋</span><span><strong>Register a patient</strong><small>Add a new visitor or enquiry</small></span></button>
       <button class="quick-action" data-action="go-patients"><span class="quick-icon">▤</span><span><strong>Find a patient</strong><small>Search saved records</small></span></button>
@@ -223,6 +228,7 @@ function renderAddPatient(root) {
         <div class="field full hidden" id="profileMatchWrap"><label for="profileMatch">Matching patient profiles</label><select id="profileMatch" class="search-input"></select><p class="helper">Choose the correct family member, or create a separate profile.</p></div>
         <div class="field"><label for="visitDate">Visit date <span class="required-mark">*</span></label><input id="visitDate" type="date" required value="${today()}"></div>
         <div class="field"><label for="purpose">Purpose of visit <span class="required-mark">*</span></label><select id="purpose" required><option value="">Select purpose</option><option>General Enquiry</option><option>Treatment Enquiry</option><option>Appointment</option><option>Existing Patient</option><option>Other</option></select></div>
+        <div class="field full appointment-fields hidden" id="appointmentFields"><div class="appointment-field-grid"><div class="field"><label for="appointmentDate">Appointment date <span class="required-mark">*</span></label><input id="appointmentDate" type="date"></div><div class="field"><label for="appointmentTime">Appointment time</label><input id="appointmentTime" type="time"></div></div><p class="helper">An appointment is created and linked to this patient when you save the visit.</p></div>
         <div class="field full"><label for="branch">Hospital branch <span class="required-mark">*</span></label><select id="branch" required>${branches.map(b => `<option value="${esc(b.name)}">${esc(b.name)}</option>`).join('')}</select></div>
         <div class="field full registration-subhead"><h3>Additional details <span>Optional</span></h3><p>Only add these when they help the reception team.</p></div>
         <div class="field"><label for="patientLocation">Area / city</label><input id="patientLocation" maxlength="100" autocomplete="address-level2" placeholder="e.g. Tirupati"></div>
@@ -256,8 +262,8 @@ function renderAddPatient(root) {
       }catch(err){toast(err.message,true);}
     },350);
   });
-  $('clearPatientForm').addEventListener('click',()=>{form.reset();$('patientName').readOnly=false;$('visitDate').value=today();$('profileMatchWrap').classList.add('hidden');$('profileMatch').replaceChildren();$('saveSuccess').classList.add('hidden');});
-  $('purpose').addEventListener('change',()=>{const purpose=$('purpose').value;const wanted=purpose==='Treatment Enquiry'?/treatment enquiry/i:purpose==='Appointment'?/appointment confirmation/i:/^after your visit$/i;const match=state.messages.find(m=>wanted.test(m.title));if(match)$('messageAfterSave').value=match._id;});
+  $('clearPatientForm').addEventListener('click',()=>{form.reset();$('patientName').readOnly=false;$('visitDate').value=today();$('appointmentFields').classList.add('hidden');$('appointmentDate').required=false;$('appointmentDate').value='';$('appointmentTime').value='';$('profileMatchWrap').classList.add('hidden');$('profileMatch').replaceChildren();$('saveSuccess').classList.add('hidden');});
+  $('purpose').addEventListener('change',()=>{const purpose=$('purpose').value,isAppointment=purpose==='Appointment';$('appointmentFields').classList.toggle('hidden',!isAppointment);$('appointmentDate').required=isAppointment;if(!isAppointment){$('appointmentDate').value='';$('appointmentTime').value='';}const wanted=purpose==='Treatment Enquiry'?/treatment enquiry/i:isAppointment?/appointment confirmation/i:/^after your visit$/i;const match=state.messages.find(m=>wanted.test(m.title));if(match)$('messageAfterSave').value=match._id;});
   form.addEventListener('submit',savePatient);
 }
 function selectedMessage(id) { return state.messages.find(m => String(m._id) === String(id)); }
@@ -316,18 +322,18 @@ async function savePatient(event) {
     const payload={
       patientName:$('patientName').value.trim(),phone:$('patientPhone').value.trim(),visitDate:$('visitDate').value,
       purpose:$('purpose').value,branch:$('branch').value,profileId:$('profileMatch')?.value||'',
-      appointmentDate:null,followUpDate:null,followUpStatus:'Not needed',
+      appointmentDate:$('appointmentDate')?.value||null,appointmentTime:$('appointmentTime')?.value||'',followUpDate:null,followUpStatus:'Not needed',
       patientLocation:$('patientLocation')?.value.trim()||'',shortNote:$('shortNote')?.value.trim()||'',marketingConsent:false
     };
     const result=await api('/api/patients',{method:'POST',body:JSON.stringify(payload)});
     const record=result.patient;
-    const savedPatient={patientName:record.patientName,phone:record.phone,branch:record.branch};
+    const savedPatient={patientName:record.patientName,phone:record.phone,branch:record.branch,appointmentDate:payload.appointmentDate,appointmentTime:payload.appointmentTime};
     $('saveSuccess').classList.remove('hidden');
     $('saveSuccess').innerHTML=`<strong>Patient saved successfully.</strong> ${esc(record.patientName)} has been added to the shared register.<div class="patient-actions" style="margin-top:10px;justify-content:flex-start"><button type="button" class="btn btn-outline btn-small" id="openSavedProfile">Open patient profile</button><button type="button" class="btn btn-secondary btn-small" id="messageSavedPatient">Prepare WhatsApp message</button></div>`;
     $('openSavedProfile').addEventListener('click',async()=>{state.pendingProfileId=result.profileId;await showView('connect');});
     $('messageSavedPatient').addEventListener('click',()=>openMessageComposer(savedPatient,selectedTemplateId));
     toast('Patient saved successfully.');
-    $('patientForm').reset();$('patientName').readOnly=false;$('visitDate').value=today();$('profileMatchWrap').classList.add('hidden');$('profileMatch').replaceChildren();
+    $('patientForm').reset();$('patientName').readOnly=false;$('visitDate').value=today();$('appointmentFields')?.classList.add('hidden');$('appointmentDate')?.removeAttribute('required');$('profileMatchWrap').classList.add('hidden');$('profileMatch').replaceChildren();
     if(prepareWhatsApp){
       if(state.messages.length)openMessageComposer(savedPatient,selectedTemplateId);
       else toast('Patient saved. Add a WhatsApp template to prepare a message.',true);
@@ -425,7 +431,7 @@ function openMessageTemplateEditor(template, onSaved) {
   $('messageTemplateForm').addEventListener('submit',async e=>{e.preventDefault();const button=$('saveTemplate');setBusy(button,true,'Saving…');const payload={title:$('templateTitle').value.trim(),body:$('templateBody').value.trim()};try{const url=template?`/api/messages/${encodeURIComponent(template._id)}`:'/api/messages',result=await api(url,{method:template?'PATCH':'POST',body:JSON.stringify(payload)});if(template){state.messages=state.messages.map(m=>String(m._id)===String(template._id)?result.message:m);}else state.messages.push(result.message);modal.remove();toast(template?'Template updated.':'Template saved.');onSaved?.();}catch(err){toast(err.message,true);}finally{setBusy(button,false);}});
 }
 
-// -------------------------- V2.0 screens --------------------------
+// -------------------------- Reception and administration screens --------------------------
 function renderPatientConnect(root) {
   root.innerHTML = `<div class="page-heading"><div><p class="eyebrow">PATIENT DIRECTORY</p><h1>Patient directory</h1><p>Find a patient by name or mobile number. Family members who share a number remain separate profiles.</p></div><button class="btn btn-primary" data-open-add>＋ New visit</button></div>
   <section class="panel"><div class="toolbar"><input id="connectSearch" class="search-input" placeholder="Search by mobile number or patient name…" aria-label="Search patients by mobile number or name">${state.user.role==='admin'?'<select id="connectArchiveFilter" class="search-input" style="max-width:180px"><option value="0">Active profiles</option><option value="1">Archived profiles</option></select>':''}</div><div id="connectResults" class="patient-list">Enter at least two characters to search.</div></section><div id="connectDetail"></div>`;
@@ -547,9 +553,37 @@ function openTreatmentEditor(item) {
 }
 
 async function renderCalendar(root){
-  const month=today().slice(0,7);root.innerHTML=`<div class="page-heading"><div><p class="eyebrow">SCHEDULE & REMINDERS</p><h1>Calendar</h1><p>Appointments, visits and follow-ups.</p></div></div><section class="panel"><div class="toolbar"><label for="calendarMonth">Month</label><input id="calendarMonth" type="month" class="search-input" value="${month}" style="max-width:190px"></div><div id="calendarEvents" class="event-list">Loading calendar…</div></section><section class="panel"><div class="panel-head"><div><h2>Add appointment</h2><p>Administrative appointment details only.</p></div></div><form id="appointmentForm" class="form-grid"><div class="field"><label>Patient name</label><input name="patientName" required maxlength="90"></div><div class="field"><label>Phone</label><input name="phone" required inputmode="tel"></div><div class="field"><label>Date</label><input name="appointmentDate" type="date" required value="${today()}"></div><div class="field"><label>Time</label><input name="appointmentTime" type="time"></div><div class="field"><label>Branch</label><select name="branch">${state.branches.map(b=>`<option>${esc(b.name)}</option>`).join('')}</select></div><div class="field"><label>Reception note</label><input name="note" maxlength="240"></div><div class="field full"><button class="btn btn-primary" type="submit">＋ Save appointment</button></div></form></section>`;
-  async function load(){const m=$('calendarMonth').value||month;try{const data=await api(`/api/calendar?month=${encodeURIComponent(m)}`);$('calendarEvents').innerHTML=data.events.length?data.events.map(e=>{const canMessage=['Appointment','Follow-up'].includes(e.kind);const reminder=canMessage&&e.phone?`<button type="button" class="btn btn-outline btn-small" data-calendar-wa="${esc(e.phone)}" data-calendar-kind="${esc(e.kind)}" data-calendar-name="${esc(e.title)}" data-calendar-date="${esc(e.date)}" data-calendar-time="${esc(e.time||'')}" data-calendar-branch="${esc(e.branch||'')}">WhatsApp</button>`:'';return `<div class="event-row"><span class="event-date">${fmtDate(e.date)}</span><div><strong>${esc(e.title)}</strong><small>${esc(e.kind)}${e.time?' · '+esc(e.time):''}${e.branch?' · '+esc(e.branch):''}</small></div><span class="pill">${esc(e.status||e.kind)}</span>${reminder}</div>`;}).join(''):emptyState('Nothing scheduled','No calendar items were found for this month.');}catch(e){$('calendarEvents').textContent=e.message;}}
-  $('calendarMonth').addEventListener('change',load);await load();$('calendarEvents').addEventListener('click',e=>{const b=e.target.closest('[data-calendar-wa]');if(!b)return;const kind=b.dataset.calendarKind,name=b.dataset.calendarName,date=b.dataset.calendarDate,time=b.dataset.calendarTime,branch=b.dataset.calendarBranch,template=state.messages.find(m=>kind==='Appointment'?m.title.toLowerCase().includes('appointment'):m.title.toLowerCase().includes('follow'));openMessageComposer({patientName:name,phone:b.dataset.calendarWa,appointmentDate:date,appointmentTime:time,branch},template?._id);});$('appointmentForm').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.target),payload=Object.fromEntries(f.entries());try{await api('/api/appointments',{method:'POST',body:JSON.stringify(payload)});toast('Appointment saved.');e.target.reset();$('calendarMonth').value=payload.appointmentDate.slice(0,7);await load();}catch(err){toast(err.message,true);}});
+  const month=today().slice(0,7);
+  root.innerHTML=`<div class="page-heading"><div><p class="eyebrow">SCHEDULE & REMINDERS</p><h1>Appointments</h1><p>Plan visits, link bookings to patient profiles and keep appointment statuses up to date.</p></div></div>
+  <section class="panel"><div class="toolbar"><label for="calendarMonth">Month</label><input id="calendarMonth" type="month" class="search-input" value="${month}" style="max-width:190px"></div><div id="calendarEvents" class="event-list">Loading calendar…</div></section>
+  <section class="panel"><div class="panel-head"><div><h2>Book an appointment</h2><p>Link an existing patient when their mobile number is already registered.</p></div></div><form id="appointmentForm" class="form-grid">
+    <div class="field"><label>Patient name</label><input name="patientName" id="calendarPatientName" required maxlength="90"></div>
+    <div class="field"><label>Mobile number</label><input name="phone" id="calendarPatientPhone" required inputmode="tel" maxlength="20"></div>
+    <div class="field full hidden" id="calendarProfileWrap"><label for="calendarProfileMatch">Matching patient profiles</label><select id="calendarProfileMatch" class="search-input"></select><p class="helper">Choose the correct person if this number is shared by family members.</p></div>
+    <div class="field"><label>Date</label><input name="appointmentDate" type="date" required value="${today()}"></div><div class="field"><label>Time</label><input name="appointmentTime" type="time"></div>
+    <div class="field"><label>Branch</label><select name="branch">${state.branches.map(b=>`<option value="${esc(b.name)}">${esc(b.name)}</option>`).join('')}</select></div><div class="field"><label>Reception note</label><input name="note" maxlength="240"></div>
+    <div class="field full"><button class="btn btn-primary" type="submit">＋ Save appointment</button></div></form></section>`;
+  async function load(){
+    const m=$('calendarMonth').value||month;
+    try{
+      const data=await api(`/api/calendar?month=${encodeURIComponent(m)}`);
+      $('calendarEvents').innerHTML=data.events.length?data.events.map(e=>{
+        const canMessage=['Appointment','Follow-up'].includes(e.kind);
+        const reminder=canMessage&&e.phone?`<button type="button" class="btn btn-outline btn-small" data-calendar-wa="${esc(e.phone)}" data-calendar-kind="${esc(e.kind)}" data-calendar-name="${esc(e.title)}" data-calendar-date="${esc(e.date)}" data-calendar-time="${esc(e.time||'')}" data-calendar-branch="${esc(e.branch||'')}">WhatsApp</button>`:'';
+        const statusControl=e.kind==='Appointment'?`<select class="event-status-select" aria-label="Appointment status" data-appointment-status="${esc(e.id)}">${['Scheduled','Confirmed','Completed','Cancelled','No show'].map(st=>`<option ${st===e.status?'selected':''}>${st}</option>`).join('')}</select>`:`<span class="pill">${esc(e.status||e.kind)}</span>`;
+        return `<div class="event-row"><span class="event-date">${fmtDate(e.date)}</span><div class="event-main"><strong>${esc(e.title)}</strong><small>${esc(e.kind)}${e.time?' · '+esc(e.time):''}${e.branch?' · '+esc(e.branch):''}</small></div>${statusControl}${reminder}</div>`;
+      }).join(''):emptyState('Nothing scheduled','No calendar items were found for this month.');
+    }catch(e){$('calendarEvents').textContent=e.message;}
+  }
+  $('calendarMonth').addEventListener('change',load);await load();
+  $('calendarEvents').addEventListener('click',e=>{const b=e.target.closest('[data-calendar-wa]');if(!b)return;const kind=b.dataset.calendarKind,name=b.dataset.calendarName,date=b.dataset.calendarDate,time=b.dataset.calendarTime,branch=b.dataset.calendarBranch,template=state.messages.find(m=>kind==='Appointment'?m.title.toLowerCase().includes('appointment'):m.title.toLowerCase().includes('follow'));openMessageComposer({patientName:name,phone:b.dataset.calendarWa,appointmentDate:date,appointmentTime:time,branch},template?._id);});
+  $('calendarEvents').addEventListener('change',async e=>{const select=e.target.closest('[data-appointment-status]');if(!select)return;try{await api(`/api/appointments/${encodeURIComponent(select.dataset.appointmentStatus)}`,{method:'PATCH',body:JSON.stringify({status:select.value})});toast('Appointment status updated.');await load();}catch(err){toast(err.message,true);await load();}});
+  let profileTimer;
+  $('calendarPatientPhone').addEventListener('input',()=>{
+    clearTimeout(profileTimer);$('calendarProfileWrap').classList.add('hidden');$('calendarProfileMatch').replaceChildren();$('calendarPatientName').readOnly=false;
+    profileTimer=setTimeout(async()=>{const phone=$('calendarPatientPhone').value.trim();if(phone.replace(/\D/g,'').length<10)return;try{const found=await api(`/api/patient-profiles?phone=${encodeURIComponent(phone)}`),profiles=found.profiles||[];if(!profiles.length)return;$('calendarProfileWrap').classList.remove('hidden');$('calendarProfileMatch').innerHTML='<option value="">＋ Book without linking a profile</option>'+profiles.map(p=>`<option value="${esc(p.id)}">${esc(p.patientName)} · ${esc(p.phone)}</option>`).join('');$('calendarProfileMatch').onchange=()=>{const chosen=profiles.find(p=>p.id===$('calendarProfileMatch').value);if(chosen){$('calendarPatientName').value=chosen.patientName;$('calendarPatientName').readOnly=true;}else{$('calendarPatientName').readOnly=false;}};}catch(err){toast(err.message,true);}},300);
+  });
+  $('appointmentForm').addEventListener('submit',async e=>{e.preventDefault();const payload=Object.fromEntries(new FormData(e.target).entries());payload.profileId=$('calendarProfileMatch')?.value||'';try{await api('/api/appointments',{method:'POST',body:JSON.stringify(payload)});toast('Appointment saved.');e.target.reset();$('calendarPatientName').readOnly=false;$('calendarProfileWrap').classList.add('hidden');$('calendarMonth').value=payload.appointmentDate.slice(0,7);await load();}catch(err){toast(err.message,true);}});
 }
 
 async function renderDiary(root){

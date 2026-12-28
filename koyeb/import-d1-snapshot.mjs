@@ -7,7 +7,7 @@ if (!file || !uri) {
   process.exit(1);
 }
 const snapshot = JSON.parse(await fs.readFile(file, 'utf8'));
-if (snapshot.version !== 2 || !snapshot.tables) throw new Error('This importer expects a V2.0 JSON snapshot.');
+if (!snapshot.tables || typeof snapshot.tables !== 'object') throw new Error('This importer expects a Saviour Ayush JSON snapshot with a tables object.');
 const client = new MongoClient(uri);
 await client.connect();
 try {
@@ -19,7 +19,7 @@ try {
     const rows = snapshot.tables[name] || [];
     for (const raw of rows) {
       const doc = { ...raw };
-      if (name === 'settings' && typeof doc.value === 'string') { try { if (doc.key === 'branches') doc.value = JSON.parse(doc.value); } catch {} }
+      if (name === 'settings' && typeof doc.value === 'string' && ['branches','treatments'].includes(doc.key)) { try { doc.value = JSON.parse(doc.value); } catch { console.warn(`Could not parse ${doc.key} settings; preserving the original value.`); } }
       if (name === 'media_assets') {
         if (doc.data?.base64) doc.data = Buffer.from(doc.data.base64, 'base64');
         else if (!doc.data) { skippedMedia++; continue; }

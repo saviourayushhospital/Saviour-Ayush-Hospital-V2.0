@@ -1,5 +1,5 @@
-# V2.2.0 configuration for the existing Saviour Ayush Hospital Cloudflare test deployment.
-# Preserve this existing V2 test database ID. Do not replace it with the old V1.1 database.
+# Primary Cloudflare Worker configuration. Preserve the existing D1 binding and database ID.
+# Keep this deployment name and D1 identity unchanged when updating the connected production project.
 name = "saviour-ayush-hospital-v2-0"
 main = "src/index.js"
 compatibility_date = "2026-12-23"

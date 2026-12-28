@@ -9,7 +9,7 @@ if (!file || !database || !['--remote','--local'].includes(mode)) {
   process.exit(1);
 }
 const snapshot=JSON.parse(await fs.readFile(file,'utf8'));
-if(snapshot.version!==2||!snapshot.tables)throw new Error('Expected a V2.0 JSON snapshot.');
+if(snapshot.version!==2||!snapshot.tables)throw new Error('Expected a Saviour Ayush JSON snapshot with a tables object.');
 const allowed=['users','settings','messages','login_attempts','patient_profiles','appointments','patients','reception_tasks','campaigns','campaign_recipients','media_assets','audit_logs'];
 const esc=v=>v===null||v===undefined?'NULL':typeof v==='number'?String(v):typeof v==='boolean'?(v?'1':'0'):`'${String(typeof v==='object'?JSON.stringify(v):v).replace(/'/g,"''")}'`;
 const chunks=[];let sql='PRAGMA foreign_keys=ON;\n';

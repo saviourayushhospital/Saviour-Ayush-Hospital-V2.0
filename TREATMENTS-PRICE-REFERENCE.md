@@ -1,6 +1,6 @@
 # Saviour Ayush Hospitals — Treatment price reference
 
-This list is transcribed from the latest Saviour Ayush Hospital price-list poster found in the saved files (December 20, 2026). It is included as the initial editable Treatments & services list in V2.2.0.
+This list is transcribed from the latest Saviour Ayush Hospital price-list poster found in the saved files (December 20, 2026). It is included as the initial editable Treatments & services list in this repository.
 
 **Please confirm that all services are currently offered and that every price is still valid before staff quote it to a patient.** The administrator can edit prices, descriptions, feature status, or archive an item from the app.
 

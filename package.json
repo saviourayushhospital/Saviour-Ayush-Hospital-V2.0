@@ -1,19 +1,15 @@
 {
-  "name": "saviour-ayush-hospital-reception",
-  "version": "2.2.0",
+  "name": "saviour-ayush-hospital-os",
   "private": true,
   "type": "module",
-  "description": "Saviour Ayush Hospitals simple clinic reception workspace \u2014 Cloudflare Workers + D1 primary; optional Koyeb + MongoDB",
+  "description": "Saviour Ayush Hospital operations workspace \u2014 Cloudflare Workers and D1, with an optional Koyeb and MongoDB deployment",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "start:koyeb": "node koyeb/server.js",
     "db:create": "wrangler d1 create saviour-reception-db-v2",
     "db:init:remote": "wrangler d1 execute saviour-reception-db-v2 --remote --file=./schema.sql",
-    "db:migrate:v2": "wrangler d1 execute saviour-reception-db --remote --file=./migrations/0002_v2.sql",
-    "check": "node --check src/index.js && node --check public/app.js && node --check koyeb/server.js && node --check koyeb/import-d1-snapshot.mjs && node --check scripts/restore-d1-backup.mjs",
-    "db:migrate:v3": "wrangler d1 execute saviour-reception-db-v2 --remote --file=./migrations/0003_visit_edit_archive.sql",
-    "db:migrate:v4": "wrangler d1 execute saviour-reception-db-v2 --remote --file=./migrations/0004_professional_patient_messages.sql"
+    "check": "node --check src/index.js && node --check src/domain.js && node --check public/app.js && node --check public/sw.js && node --check koyeb/server.js && node --check koyeb/import-d1-snapshot.mjs && node --check scripts/restore-d1-backup.mjs && node --test tests/*.test.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.750.0",

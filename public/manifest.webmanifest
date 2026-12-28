@@ -1,12 +1,12 @@
 {
-  "name": "Saviour Ayush Hospitals Reception",
-  "short_name": "Saviour Reception",
-  "description": "Private clinic reception, patient and treatment information workspace",
+  "name": "Saviour Ayush Hospital OS",
+  "short_name": "Saviour Ayush",
+  "description": "Private hospital operations, patient reception, appointments and communication workspace",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#f5f8f6",
-  "theme_color": "#236b60",
+  "background_color": "#f4f7f2",
+  "theme_color": "#173d33",
   "icons": [
     {
       "src": "/icon-192.png",

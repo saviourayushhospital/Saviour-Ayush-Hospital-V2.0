@@ -1,4 +1,4 @@
--- Saviour Ayush Hospital V2.0 upgrade migration.
+-- Legacy additive migration: introduce patient profiles.
 -- Run ONCE against the existing V1.1 database. It preserves all existing users,
 -- settings, messages and patient visit rows. Historic visits are given separate
 -- profiles; matching phone numbers are intentionally NOT merged automatically.
