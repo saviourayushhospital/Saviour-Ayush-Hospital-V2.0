@@ -9,11 +9,12 @@ import { normalizePhone, isValidTime, isAppointmentStatus, isValidDateOnly } fro
 import { getWhatsAppAlertConfig, sendHospitalWhatsAppAlert } from './whatsapp.js';
 
 const app = express();
-const APP_NAME = 'Saviour Ayush Hospital Operations';
+const APP_NAME = 'Saviour Ayush Hospital';
+const OFFICE_PHONE = '7075911710';
 const COOKIE = 'saviour_session';
 const DEFAULT_BRANCHES = [
-  { name: 'Main Branch', address: 'Tirupati, Andhra Pradesh, India', mapLink: '', reviewLink: '', phone: '' },
-  { name: 'Second Branch', address: '', mapLink: '', reviewLink: '', phone: '' }
+  { name: 'Main Branch', address: 'Tirupati, Andhra Pradesh, India', mapLink: '', reviewLink: '', phone: OFFICE_PHONE, timings: '' },
+  { name: 'Second Branch', address: '', mapLink: '', reviewLink: '', phone: OFFICE_PHONE, timings: '' }
 ];
 const DEFAULT_MESSAGES = [
   ['Thank you for visiting','Dear {name},\n\nWarm greetings from Saviour Ayush Hospitals.\n\nThank you for visiting us today. We hope you reached home comfortably and had a pleasant experience with our team.\n\nIf you have any questions about your visit or need help with your next appointment, simply reply to this message or call {branchPhone}.\n\nWith warm regards,\nSaviour Ayush Hospitals 🙏'],
@@ -231,11 +232,31 @@ app.patch('/api/patients/:id/restore',auth,admin,async(req,res)=>{
   res.json({ok:true,archived:false});
 });
 app.patch('/api/patients/:id/follow-up',auth,async(req,res)=>{const status=clean(req.body.status,30);if(!['Not needed','Pending','Contacted','Completed'].includes(status))return res.status(400).json({error:'Invalid follow-up status.'});await env.DB.prepare('UPDATE patients SET follow_up_status=? WHERE id=? AND archived_at IS NULL').bind(status,req.params.id).run();const row=await env.DB.prepare('SELECT * FROM patients WHERE id=? AND archived_at IS NULL').bind(req.params.id).first();if(!row)return res.status(404).json({error:'Patient record not found.'});res.json({patient:patientRow(row)});});
-app.get('/api/branches',auth,async(req,res)=>{const row=await env.DB.prepare("SELECT value FROM settings WHERE key='branches'").first();res.json({branches:row?JSON.parse(row.value):DEFAULT_BRANCHES});});
-app.put('/api/branches',auth,admin,async(req,res)=>{const bs=Array.isArray(req.body.branches)?req.body.branches.slice(0,5):[];if(!bs.length||bs.some(b=>!clean(b.name,70)))return res.status(400).json({error:'Enter at least one branch name.'});if(bs.some(b=>!validHttpsLink(b.mapLink)||!validHttpsLink(b.reviewLink)))return res.status(400).json({error:'Google Maps and review links must be valid HTTPS links.'});const value=bs.map(b=>({name:clean(b.name,70),address:clean(b.address,180),mapLink:clean(b.mapLink,300),reviewLink:clean(b.reviewLink,300),phone:clean(b.phone,20)}));await env.DB.prepare('INSERT INTO settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at').bind('branches',JSON.stringify(value),nowISO()).run();res.json({branches:value});});
+app.get('/api/branches',auth,async(req,res)=>{
+  const row=await env.DB.prepare("SELECT value FROM settings WHERE key='branches'").first();
+  let branches=DEFAULT_BRANCHES;
+  try{if(row){const parsed=JSON.parse(row.value);if(Array.isArray(parsed))branches=parsed;}}catch{}
+  res.json({branches:branches.filter(b=>b&&b.name).map(b=>({...b,phone:clean(b.phone,20)||OFFICE_PHONE,timings:clean(b.timings,120)}))});
+});
+app.put('/api/branches',auth,admin,async(req,res)=>{
+  const bs=Array.isArray(req.body.branches)?req.body.branches.slice(0,5):[];
+  if(!bs.length||bs.some(b=>!clean(b.name,70)))return res.status(400).json({error:'Enter at least one branch name.'});
+  if(bs.some(b=>!validHttpsLink(b.mapLink)||!validHttpsLink(b.reviewLink)))return res.status(400).json({error:'Google Maps and review links must be valid HTTPS links.'});
+  const value=bs.map(b=>({name:clean(b.name,70),address:clean(b.address,180),mapLink:clean(b.mapLink,300),reviewLink:clean(b.reviewLink,300),phone:clean(b.phone,20)||OFFICE_PHONE,timings:clean(b.timings,120)}));
+  await env.DB.prepare('INSERT INTO settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at').bind('branches',JSON.stringify(value),nowISO()).run();
+  res.json({branches:value});
+});
 app.get('/api/treatments',auth,async(req,res)=>{const row=await env.DB.prepare("SELECT value FROM settings WHERE key='treatments'").first();let treatments=DEFAULT_TREATMENTS;if(row){try{const parsed=JSON.parse(row.value);if(Array.isArray(parsed))treatments=parsed;}catch{}}res.json({treatments});});
 app.put('/api/treatments',auth,admin,async(req,res)=>{const source=Array.isArray(req.body.treatments)?req.body.treatments.slice(0,40):[];const treatments=source.map((t,i)=>({id:clean(t.id,80)||randomUUID(),title:clean(t.title,90),category:clean(t.category||'General',50),description:clean(t.description,500),duration:clean(t.duration,40),price:clean(t.price,40),actualPrice:clean(t.actualPrice,40),offerPrice:clean(t.offerPrice,40),featured:t.featured===true,active:t.active!==false,sort:i}));if(treatments.some(t=>!t.title||!t.description))return res.status(400).json({error:'Each treatment needs a name and a short description.'});await env.DB.prepare("INSERT INTO settings(key,value,updated_at) VALUES('treatments',?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").bind(JSON.stringify(treatments),nowISO()).run();await audit('treatments.updated','settings','treatments',`${treatments.length} treatment entries saved`,req.user);res.json({treatments});});
-app.get('/api/messages',auth,async(req,res)=>{const afterTitle='After your visit';const existing=await env.DB.prepare('SELECT id FROM messages WHERE lower(title)=lower(?) LIMIT 1').bind(afterTitle).first();if(!existing){const body=DEFAULT_MESSAGES.find(x=>x[0]===afterTitle)[1];await env.DB.prepare('INSERT OR IGNORE INTO messages(id,title,body,active,created_at) VALUES(?,?,?,?,?)').bind('default-after-visit',afterTitle,body,1,nowISO()).run();}const rows=await env.DB.prepare('SELECT * FROM messages WHERE active=1 ORDER BY created_at').all();res.json({messages:rows.results.map(r=>({_id:r.id,id:r.id,title:r.title,body:r.body,active:!!r.active,createdAt:r.created_at}))});});
+app.get('/api/messages',auth,async(req,res)=>{
+  const afterTitle='After your visit';
+  const after=await env.DB.prepare('SELECT id FROM messages WHERE lower(title)=lower(?) LIMIT 1').bind(afterTitle).first();
+  if(!after){const body=DEFAULT_MESSAGES.find(x=>x[0]===afterTitle)[1];await env.DB.prepare('INSERT INTO messages(id,title,body,active,created_at) VALUES(?,?,?,?,?)').bind('default-after-visit',afterTitle,body,1,nowISO()).run();}
+  const updateTitle='Appointment time update';
+  const update=await env.DB.prepare('SELECT id FROM messages WHERE lower(title)=lower(?) LIMIT 1').bind(updateTitle).first();
+  if(!update){const body='Dear {name},\n\nA quick update about your appointment at Saviour Ayush Hospitals.\n\nYour revised appointment is {appointmentDate} at {appointmentTime}.\n\nPlease reply to confirm whether this time works for you. If it does not, we will help arrange another available slot.\n\nBranch: {branchName}\nDirections: {mapLink}\nReception: {branchPhone}\n\nWe apologise for any inconvenience.\nSaviour Ayush Hospitals 🙏';await env.DB.prepare('INSERT INTO messages(id,title,body,active,created_at) VALUES(?,?,?,?,?)').bind('default-appointment-time-update',updateTitle,body,1,nowISO()).run();}
+  const rows=await env.DB.prepare('SELECT * FROM messages WHERE active=1 ORDER BY created_at').all();res.json({messages:rows.results.map(r=>({_id:r.id,id:r.id,title:r.title,body:r.body,active:!!r.active,createdAt:r.created_at}))});
+});
 app.post('/api/messages',auth,admin,async(req,res)=>{const title=clean(req.body.title,60),body=clean(req.body.body,1500);if(!title||!body)return res.status(400).json({error:'Enter a message title and text.'});const id=randomUUID(),created=nowISO();await env.DB.prepare('INSERT INTO messages(id,title,body,active,created_at) VALUES(?,?,?,?,?)').bind(id,title,body,1,created).run();await audit('message.template.created','message',id,`Template created: ${title}`,req.user);res.status(201).json({message:{_id:id,id,title,body,active:true,createdAt:created}});});
 app.patch('/api/messages/:id',auth,admin,async(req,res)=>{const title=clean(req.body.title,60),body=clean(req.body.body,1500);if(!title||!body)return res.status(400).json({error:'Enter a message title and text.'});const out=await env.DB.prepare('UPDATE messages SET title=?,body=? WHERE id=? AND active=1').bind(title,body,req.params.id).run();if(!out.meta?.changes)return res.status(404).json({error:'Active message template not found.'});await audit('message.template.updated','message',req.params.id,`Template updated: ${title}`,req.user);const row=await env.DB.prepare('SELECT * FROM messages WHERE id=?').bind(req.params.id).first();res.json({message:{_id:row.id,id:row.id,title:row.title,body:row.body,active:!!row.active,createdAt:row.created_at}});});
 app.delete('/api/messages/:id',auth,admin,async(req,res)=>{const out=await env.DB.prepare('UPDATE messages SET active=0 WHERE id=? AND active=1').bind(req.params.id).run();if(!out.meta?.changes)return res.status(404).json({error:'Active message template not found.'});await audit('message.template.archived','message',req.params.id,'Message template archived',req.user);res.json({ok:true,archived:true});});
@@ -341,7 +362,7 @@ app.get('/api/public/appointment-options',async(req,res)=>{
   let branches=DEFAULT_BRANCHES, treatments=DEFAULT_TREATMENTS;
   try{if(branchRow)branches=JSON.parse(branchRow.value);}catch{}
   try{if(treatmentRow){const parsed=JSON.parse(treatmentRow.value);if(Array.isArray(parsed))treatments=parsed;}}catch{}
-  res.json({branches:branches.filter(b=>b&&b.name).map(b=>({name:b.name})),treatments:treatments.filter(t=>t&&t.active!==false).map(t=>({title:t.title,category:t.category,price:t.offerPrice||t.price||t.actualPrice||''}))});
+  res.json({branches:branches.filter(b=>b&&b.name).map(b=>({name:b.name,phone:clean(b.phone,20)||OFFICE_PHONE,timings:clean(b.timings,120),address:clean(b.address,180),mapLink:clean(b.mapLink,300)})),treatments:treatments.filter(t=>t&&t.active!==false).map(t=>({title:t.title,category:t.category,price:t.offerPrice||t.price||t.actualPrice||''}))});
 });
 app.post('/api/public/appointment-requests',async(req,res)=>{
   const b=req.body||{},name=clean(b.patientName,90),phone=clean(b.phone,20).replace(/[\s()-]/g,''),branch=clean(b.branch,70),treatment=clean(b.treatment||'General enquiry',100),date=validDate(b.preferredDate),time=clean(b.preferredTime,5),note=clean(b.note,240);
@@ -401,13 +422,24 @@ app.post('/api/appointments',auth,async(req,res)=>{
   res.status(201).json({appointment:{id,profileId,patientName:name,phone,appointmentDate:date,appointmentTime:time,branch,status}});
 });
 app.patch('/api/appointments/:id',auth,async(req,res)=>{
-  const status=clean(req.body.status,20);if(!isAppointmentStatus(status))return res.status(400).json({error:'Invalid appointment status.'});
-  const old=await env.DB.prepare('SELECT id,status,patient_name FROM appointments WHERE id=?').bind(req.params.id).first();
+  const body=req.body||{};
+  const old=await env.DB.prepare('SELECT id,status,patient_name,appointment_date,appointment_time,branch FROM appointments WHERE id=?').bind(req.params.id).first();
   if(!old)return res.status(404).json({error:'Appointment not found.'});
-  const out=await env.DB.prepare('UPDATE appointments SET status=?,updated_at=? WHERE id=?').bind(status,nowISO(),req.params.id).run();
+  const hasDate=Object.hasOwn(body,'appointmentDate'),hasTime=Object.hasOwn(body,'appointmentTime'),hasStatus=Object.hasOwn(body,'status');
+  const date=hasDate?validDate(body.appointmentDate):old.appointment_date;
+  const time=hasTime?clean(body.appointmentTime,5):(old.appointment_time||'');
+  const status=hasStatus?clean(body.status,20):old.status;
+  if(hasDate&&(!date||date<indiaDate()))return res.status(400).json({error:'Choose today or a future appointment date.'});
+  if(time&&!isValidTime(time))return res.status(400).json({error:'Enter a valid appointment time.'});
+  if(!isAppointmentStatus(status))return res.status(400).json({error:'Invalid appointment status.'});
+  if(!hasDate&&!hasTime&&!hasStatus)return res.status(400).json({error:'There are no appointment changes to save.'});
+  const changed=date!==old.appointment_date||time!==(old.appointment_time||'');
+  const out=await env.DB.prepare('UPDATE appointments SET status=?,appointment_date=?,appointment_time=?,updated_at=? WHERE id=?').bind(status,date,time,nowISO(),req.params.id).run();
   if(!out.meta?.changes)return res.status(404).json({error:'Appointment not found.'});
-  await audit('appointment.status.updated','appointment',req.params.id,`${old.status} → ${status} (${old.patient_name})`,req.user);
-  res.json({ok:true,status});
+  const detail=changed?'Appointment rescheduled: '+old.appointment_date+' '+(old.appointment_time||'')+' → '+date+' '+time:'Status: '+old.status+' → '+status;
+  await audit(changed?'appointment.rescheduled':'appointment.status.updated','appointment',req.params.id,detail+' ('+old.patient_name+')',req.user);
+  if(changed)scheduleHospitalWhatsAppAlert({event:'An appointment time was changed by reception',branch:old.branch});
+  res.json({ok:true,status,appointmentDate:date,appointmentTime:time,rescheduled:changed});
 });
 app.get('/api/calendar',auth,async(req,res)=>{
   const month=/^\d{4}-\d{2}$/.test(clean(req.query.month,7))?clean(req.query.month,7):nowISO().slice(0,7);

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'saviour-ayush-patient-request-mobile-1';
+const CACHE_NAME = 'saviour-ayush-simple-clinic-v3';
 const SHELL = ['/', '/styles.css', '/theme.css', '/app.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -122,8 +122,12 @@ function toggleMobileMenu(force) {
   $('mobileMenuBtn')?.setAttribute('aria-expanded',String(open));
 }
 function buildMobileMenu() {
-  const nav = [ ['dashboard','Dashboard'], ['add','Add patient'], ['connect','Patients'], ['patients','Visit register'], ['followups','Follow-ups'], ['calendar','Appointments & calendar'], ['treatments','Treatments & services'], ['diary','Reception diary'], ['messages','WhatsApp messages'] ];
-  if (state.user.role === 'admin') nav.push(['campaigns','Campaigns'], ['media','Media library'], ['reports','Reports'], ['settings','Administration & settings']);
+  const nav = [
+    ['dashboard','Dashboard'], ['add','Add patient'], ['connect','Patients'],
+    ['patients','Visit history'], ['followups','Follow-ups'], ['calendar','Appointments'],
+    ['treatments','Treatments'], ['messages','WhatsApp']
+  ];
+  if (state.user.role === 'admin') nav.push(['settings','Settings']);
   $('mobileMenu').innerHTML = nav.map(([v,t]) => `<button data-view="${v}">${t}</button>`).join('');
 }
 async function logout() {
@@ -277,19 +281,31 @@ function renderAddPatient(root) {
   form.addEventListener('submit',savePatient);
 }
 function selectedMessage(id) { return state.messages.find(m => String(m._id) === String(id)); }
+const OFFICE_WHATSAPP_NUMBER = '917075911710';
+const APPOINTMENT_FORM_URL = `${window.location.origin}/appointment-request.html`;
 function messageText(template, patient = {}, branch = {}) {
   if (!template) return '';
+  const raw = String(template.body || '');
   const values = {
     name: patient.patientName || '[patient name]', patientName: patient.patientName || '[patient name]',
     appointmentDate: patient.appointmentDate ? fmtDate(patient.appointmentDate) : '[appointment date]',
     appointmentTime: patient.appointmentTime || 'To be confirmed',
     branchName: branch.name || patient.branchName || '[branch name]',
     branchAddress: branch.address || 'Please contact us for the full address',
-    branchPhone: branch.phone || 'our reception team',
+    branchPhone: branch.phone || '+91 70759 11710',
+    clinicTimings: branch.timings || "Please message reception for today's available timings.",
+    appointmentLink: APPOINTMENT_FORM_URL,
+    officeWhatsappLink: `https://wa.me/${OFFICE_WHATSAPP_NUMBER}`,
     mapLink: branch.mapLink || 'Please reply and we will share the map pin',
     reviewLink: branch.reviewLink || 'Please contact the branch for its Google review link'
   };
-  return String(template.body || '').replace(/\{([a-zA-Z]+)\}/g, (match, key) => Object.hasOwn(values, key) ? values[key] : match);
+  let message = raw.replace(/\{([a-zA-Z]+)\}/g, (match, key) => Object.hasOwn(values, key) ? values[key] : match);
+  if (/enquiry/i.test(template.title || '')) {
+    if (!raw.includes('{appointmentLink}')) message += `\n\nRequest an appointment: ${values.appointmentLink}`;
+    if (!raw.includes('{clinicTimings}')) message += `\n\nClinic timings: ${values.clinicTimings}`;
+    if (!raw.includes('{officeWhatsappLink}')) message += `\n\nWhatsApp reception: ${values.officeWhatsappLink} (+91 70759 11710)`;
+  }
+  return message;
 }
 function waUrl(phone, text) {
   let digits = String(phone || '').replace(/\D/g, '');
@@ -581,8 +597,9 @@ async function renderCalendar(root){
       $('calendarEvents').innerHTML=data.events.length?data.events.map(e=>{
         const canMessage=['Appointment','Follow-up'].includes(e.kind);
         const reminder=canMessage&&e.phone?`<button type="button" class="btn btn-outline btn-small" data-calendar-wa="${esc(e.phone)}" data-calendar-kind="${esc(e.kind)}" data-calendar-name="${esc(e.title)}" data-calendar-date="${esc(e.date)}" data-calendar-time="${esc(e.time||'')}" data-calendar-branch="${esc(e.branch||'')}">WhatsApp</button>`:'';
+        const reschedule=e.kind==='Appointment'?`<button type="button" class="btn btn-outline btn-small" data-reschedule-appointment="${esc(e.id)}" data-reschedule-name="${esc(e.title)}" data-reschedule-phone="${esc(e.phone||'')}" data-reschedule-date="${esc(e.date)}" data-reschedule-time="${esc(e.time||'')}" data-reschedule-branch="${esc(e.branch||'')}">Change time</button>`:'';
         const statusControl=e.kind==='Appointment'?`<select class="event-status-select" aria-label="Appointment status" data-appointment-status="${esc(e.id)}">${['Scheduled','Confirmed','Completed','Cancelled','No show'].map(st=>`<option ${st===e.status?'selected':''}>${st}</option>`).join('')}</select>`:`<span class="pill">${esc(e.status||e.kind)}</span>`;
-        return `<div class="event-row"><span class="event-date">${fmtDate(e.date)}</span><div class="event-main"><strong>${esc(e.title)}</strong><small>${esc(e.kind)}${e.time?' · '+esc(e.time):''}${e.branch?' · '+esc(e.branch):''}</small></div>${statusControl}${reminder}</div>`;
+        return `<div class="event-row"><span class="event-date">${fmtDate(e.date)}</span><div class="event-main"><strong>${esc(e.title)}</strong><small>${esc(e.kind)}${e.time?' · '+esc(e.time):''}${e.branch?' · '+esc(e.branch):''}</small></div>${reschedule}${statusControl}${reminder}</div>`;
       }).join(''):emptyState('Nothing scheduled','No calendar items were found for this month.');
     }catch(e){$('calendarEvents').textContent=e.message;}
   }
@@ -606,7 +623,18 @@ async function renderCalendar(root){
       catch(err){toast(err.message,true);b.disabled=false;}
     });
   }
-  $('calendarEvents').addEventListener('click',e=>{const b=e.target.closest('[data-calendar-wa]');if(!b)return;const kind=b.dataset.calendarKind,name=b.dataset.calendarName,date=b.dataset.calendarDate,time=b.dataset.calendarTime,branch=b.dataset.calendarBranch,template=state.messages.find(m=>kind==='Appointment'?m.title.toLowerCase().includes('appointment'):m.title.toLowerCase().includes('follow'));openMessageComposer({patientName:name,phone:b.dataset.calendarWa,appointmentDate:date,appointmentTime:time,branch},template?._id);});
+  $('calendarEvents').addEventListener('click',async e=>{
+    const change=e.target.closest('[data-reschedule-appointment]');
+    if(change){
+      const modal=document.createElement('div');modal.className='modal-backdrop';
+      modal.innerHTML=`<section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="rescheduleTitle"><div class="modal-icon">◷</div><h2 id="rescheduleTitle">Change appointment time</h2><p class="muted">${esc(change.dataset.rescheduleName)} · ${esc(change.dataset.reschedulePhone)}</p><form id="rescheduleForm" class="form-stack"><div class="field"><label for="newAppointmentDate">New date</label><input id="newAppointmentDate" type="date" required value="${esc(change.dataset.rescheduleDate)}"></div><div class="field"><label for="newAppointmentTime">New time</label><input id="newAppointmentTime" type="time" value="${esc(change.dataset.rescheduleTime)}"></div><p class="helper">Choose a time confirmed with the doctor. You can review a WhatsApp update after saving.</p><div class="form-actions"><button type="button" class="btn btn-outline" id="cancelReschedule">Cancel</button><button type="submit" class="btn btn-primary" id="saveReschedule">Save new time</button></div></form></section>`;
+      document.body.appendChild(modal);$('cancelReschedule').addEventListener('click',()=>modal.remove());modal.addEventListener('click',ev=>{if(ev.target===modal)modal.remove();});
+      $('rescheduleForm').addEventListener('submit',async ev=>{ev.preventDefault();const button=$('saveReschedule');setBusy(button,true,'Saving…');const date=$('newAppointmentDate').value,time=$('newAppointmentTime').value;
+        try{await api(`/api/appointments/${encodeURIComponent(change.dataset.rescheduleAppointment)}`,{method:'PATCH',body:JSON.stringify({appointmentDate:date,appointmentTime:time})});modal.remove();$('calendarMonth').value=date.slice(0,7);await load();toast('Appointment updated. Review the WhatsApp message and press Send to notify the patient.');const template=state.messages.find(m=>/appointment time update/i.test(m.title));openMessageComposer({patientName:change.dataset.rescheduleName,phone:change.dataset.reschedulePhone,appointmentDate:date,appointmentTime:time,branch:change.dataset.rescheduleBranch},template?._id);}catch(err){toast(err.message,true);}finally{if(modal.isConnected)setBusy(button,false);}
+      });return;
+    }
+    const b=e.target.closest('[data-calendar-wa]');if(!b)return;const kind=b.dataset.calendarKind,name=b.dataset.calendarName,date=b.dataset.calendarDate,time=b.dataset.calendarTime,branch=b.dataset.calendarBranch,template=state.messages.find(m=>kind==='Appointment'?m.title.toLowerCase().includes('appointment'):m.title.toLowerCase().includes('follow'));openMessageComposer({patientName:name,phone:b.dataset.calendarWa,appointmentDate:date,appointmentTime:time,branch},template?._id);
+  });
   $('calendarEvents').addEventListener('change',async e=>{const select=e.target.closest('[data-appointment-status]');if(!select)return;try{await api(`/api/appointments/${encodeURIComponent(select.dataset.appointmentStatus)}`,{method:'PATCH',body:JSON.stringify({status:select.value})});toast('Appointment status updated.');await load();}catch(err){toast(err.message,true);await load();}});
   let profileTimer;
   $('calendarPatientPhone').addEventListener('input',()=>{
@@ -646,12 +674,13 @@ async function renderSettings(root) {
   const [branchData, staffData, whatsappStatus] = await Promise.all([api('/api/branches'), api('/api/staff'), api('/api/admin/whatsapp/status')]);
   state.branches = branchData.branches;
   root.innerHTML = `<div class="page-heading"><div><p class="eyebrow">ADMINISTRATION</p><h1>Settings</h1><p>Manage branch information and staff access.</p></div></div>
-    <div class="notice warning">Use the exact branch address and Google Maps share link. These details can appear in WhatsApp direction messages. Do not enter real patient information in screenshots or public places.</div>
-    <section class="panel"><div class="panel-head"><div><h2>Hospital branches</h2><p>These names appear in the patient registration form.</p></div></div><form id="branchesForm" class="form-grid">${state.branches.map((b,i)=>`<div class="field full"><label>Branch ${i+1} name</label><input name="name" data-branch-index="${i}" value="${esc(b.name)}" required maxlength="70"></div><div class="field"><label>Full address</label><input name="address" data-branch-index="${i}" value="${esc(b.address)}" maxlength="180" placeholder="Street, area, city, PIN"></div><div class="field"><label>Google Maps directions link</label><input name="mapLink" data-branch-index="${i}" value="${esc(b.mapLink)}" maxlength="300" placeholder="https://maps.app.goo.gl/…"></div><div class="field"><label>Google review link</label><input name="reviewLink" data-branch-index="${i}" value="${esc(b.reviewLink||'')}" maxlength="300" placeholder="https://g.page/r/…/review"></div><div class="field"><label>Reception phone</label><input name="phone" data-branch-index="${i}" value="${esc(b.phone)}" maxlength="20" placeholder="Phone number"></div><div class="field full"><div class="divider"></div></div>`).join('')}<div class="field full"><button type="submit" class="btn btn-primary">Save branch details</button></div></form></section>
-    <section class="panel"><div class="panel-head"><div><h2>Hospital WhatsApp alerts</h2><p>Send an automatic internal alert when reception records a new enquiry, visit or appointment.</p></div><span class="pill ${whatsappStatus.configured?'completed':'pending'}">${whatsappStatus.configured?'Connected':'Not connected'}</span></div>
+    <div class="notice">Patient WhatsApp contact: <strong>+91 70759 11710</strong> · <a href="https://wa.me/917075911710" target="_blank" rel="noopener noreferrer">Open WhatsApp ↗</a>. Set each branch's verified opening hours below.</div>
+    <section class="panel"><div class="panel-head"><div><h2>Hospital branches</h2><p>These names appear in the patient registration form.</p></div></div><form id="branchesForm" class="form-grid">${state.branches.map((b,i)=>`<div class="field full"><label>Branch ${i+1} name</label><input name="name" data-branch-index="${i}" value="${esc(b.name)}" required maxlength="70"></div><div class="field"><label>Full address</label><input name="address" data-branch-index="${i}" value="${esc(b.address)}" maxlength="180" placeholder="Street, area, city, PIN"></div><div class="field"><label>Google Maps directions link</label><input name="mapLink" data-branch-index="${i}" value="${esc(b.mapLink)}" maxlength="300" placeholder="https://maps.app.goo.gl/…"></div><div class="field"><label>Google review link</label><input name="reviewLink" data-branch-index="${i}" value="${esc(b.reviewLink||'')}" maxlength="300" placeholder="https://g.page/r/…/review"></div><div class="field"><label>Reception phone</label><input name="phone" data-branch-index="${i}" value="${esc(b.phone||'7075911710')}" maxlength="20" placeholder="Phone number"></div><div class="field"><label>Clinic timings</label><input name="timings" data-branch-index="${i}" value="${esc(b.timings||'')}" maxlength="120" placeholder="Add verified days and hours"></div><div class="field full"><div class="divider"></div></div>`).join('')}<div class="field full"><button type="submit" class="btn btn-primary">Save branch details</button></div></form></section>
+    <section class="panel"><div class="panel-head"><div><h2>WhatsApp connection</h2><p>Internal reception alerts and patient contact messaging.</p></div><span class="pill ${whatsappStatus.configured?'completed':'pending'}">${whatsappStatus.configured?'Connected':'Not connected'}</span></div>
       <div class="notice ${whatsappStatus.configured?'':'warning'}">${whatsappStatus.configured?`Alerts are configured for ${esc(whatsappStatus.recipient||'the saved reception number')}. A test sends the approved template to that number.`:'To enable alerts, configure the Meta WhatsApp Cloud API secrets in Cloudflare. No automatic messages are sent until every required setting is valid.'}</div>
       <div class="event-row"><div><strong>Alert template</strong><small>${esc(whatsappStatus.templateName)} · ${esc(whatsappStatus.languageCode)}</small></div><span>${whatsappStatus.configured?'Ready':'Needs setup'}</span></div>
-      <div class="event-row"><div><strong>Patient privacy</strong><small>Alerts contain the event type and branch only—not patient names, phone numbers or clinical details.</small></div></div>
+      <div class="event-row"><div><strong>Patient WhatsApp messages</strong><small>Staff can prepare enquiry, confirmation, reminder and reschedule messages. A staff member must review and press Send in WhatsApp; automatic patient sending is not active in this version.</small></div><span class="pill pending">Staff sends</span></div>
+      <div class="event-row"><div><strong>Patient privacy</strong><small>Internal alerts contain the event type and branch only—not patient names, phone numbers or clinical details.</small></div></div>
       <div class="form-actions"><button type="button" class="btn btn-secondary" id="testWhatsAppAlert" ${whatsappStatus.configured?'':'disabled'}>Send test alert</button></div>
       <p class="helper">A successful API response means Meta accepted the alert request; it does not by itself confirm delivery. The destination should be a staff/reception WhatsApp number, preferably different from the API sender number.</p>
     </section>
@@ -689,7 +718,7 @@ async function saveBranches(event) {
   const inputs = [...$('branchesForm').querySelectorAll('[data-branch-index]')];
   const branches = state.branches.map((b,i) => {
     const get = name => inputs.find(el => Number(el.dataset.branchIndex)===i && el.name===name)?.value || '';
-    return { name:get('name'), address:get('address'), mapLink:get('mapLink'), reviewLink:get('reviewLink'), phone:get('phone') };
+    return { name:get('name'), address:get('address'), mapLink:get('mapLink'), reviewLink:get('reviewLink'), phone:get('phone'), timings:get('timings') };
   });
   const button = event.submitter; setBusy(button,true,'Saving…');
   try { const result = await api('/api/branches',{method:'PUT',body:JSON.stringify({branches})}); state.branches=result.branches; toast('Branch details saved.'); }

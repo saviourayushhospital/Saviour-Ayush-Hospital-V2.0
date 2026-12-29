@@ -1,27 +1,16 @@
 # Changelog
 
-## V2.2.0 — Consolidated Small Clinic Edition
+## 3.0.0 — Simple clinic workflow
 
-- Changed Add Patient order to Patient name first, mobile number second.
-- Kept five required registration fields and optional area/city and reception note.
-- Added a warm **After your visit** WhatsApp template that is created safely for existing databases if missing.
-- Added purpose-aware template selection for Treatment Enquiry and Appointment.
-- Added Treatments & services page with featured cards, dashboard highlights and admin-managed entries.
-- Added the 18 treatments from the clinic’s latest saved price-list poster, including actual and offer prices, with admin editing and featured service highlights. Admin must verify that prices are still current before staff quote them.
-- Simplified staff navigation to the daily reception features.
-- Restricted Campaigns, Media library, Reports and Settings to admins in both the frontend and backend API.
-- Added matching treatment settings endpoints for Cloudflare D1 and Koyeb MongoDB.
-- Replaced the purple/gold visual accent with teal, sage and white styling and a calm background.
-- Bumped the PWA service-worker cache name to V2.2.0.
-- No new D1 schema migration required. Existing V2.1.1 records and settings are retained.
+- Simplified day-to-day navigation to Dashboard, Add patient, Patients, Visit history, Follow-ups, Appointments, Treatments, WhatsApp and Settings.
+- Kept previous Campaigns, Media, Reports and Reception Diary modules and all their database tables in the repository; they are no longer in the main navigation.
+- Added configurable clinic hours to each branch's existing JSON settings. No D1 migration is required.
+- Set the patient-facing office WhatsApp contact to +91 70759 11710 in appointment and enquiry contact links.
+- Added clinic hours, appointment-request link and office WhatsApp link to enquiry WhatsApp drafts.
+- Added appointment date/time rescheduling and a prepared WhatsApp update for the patient.
+- Clarified that patient-facing messages are staff-reviewed and require a staff member to press Send. Automatic patient sending requires additional Meta Cloud API configuration and approved templates.
+- Kept the existing Worker/D1 configuration and the applied public appointment request table. No database reset or data deletion.
 
-## V2.1.1
+## Earlier releases
 
-- Streamlined Add Patient registration and WhatsApp handoff.
-- Added optional Area / city and Reception note fields.
-- Added template selector and editable WhatsApp composer after saving.
-
-## V2.1.0
-
-- Added patient profile archiving, restoration and administrative deletion controls.
-- Added Google review request template support and improved patient/visit communication workflows.
+See Git history for prior changes.
