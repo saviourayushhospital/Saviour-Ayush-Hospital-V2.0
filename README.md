@@ -226,3 +226,20 @@ This performs JavaScript syntax checks and runs the included domain unit tests. 
 ## Scroll behaviour update
 
 The desktop and mobile layouts use the document as the primary vertical scroll surface. Nested sidebar/table regions no longer contain vertical wheel gestures, and the service-worker cache name has been bumped so updated styles are fetched after deployment. After deploying, reload the app with `Ctrl + Shift + R`; if an installed PWA still shows the old layout, close it fully and reopen it after the service worker updates.
+
+
+## Public patient appointment requests
+
+The public appointment form is available at `/appointment-request.html`. Patients can select a treatment/general enquiry, branch, preferred date/time, and provide their name and mobile number. Requests are stored separately as **Pending** and are not treated as confirmed appointments until an administrator reviews them.
+
+Administrators can review requests in **Appointments & calendar → Online appointment requests**. Confirming a request creates a confirmed appointment; declining it updates the request status. The existing internal hospital WhatsApp alert is triggered when a new request arrives and when reception confirms it, provided Meta credentials and the approved internal alert template are configured. Patient-facing WhatsApp confirmations are not sent automatically by this feature; they require a separate approved patient confirmation template and explicit messaging consent.
+
+### Existing D1 database upgrade
+
+Before deploying this update, take a D1 backup. Apply the additive migration once:
+
+```bash
+npx wrangler d1 execute saviour-reception-db-v2 --remote --file=./migrations/0005_public_appointment_requests.sql
+```
+
+Do not recreate the database or change the existing D1 database ID. For a fresh installation, `schema.sql` already includes the new table.

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#173d33"><meta name="description" content="Request an appointment at Saviour Ayush Hospital">
+<title>Request an appointment | Saviour Ayush Hospital</title>
+<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/theme.css">
+<style>
+body{background:#f4f7f2}.public-wrap{max-width:760px;margin:0 auto;padding:22px 16px 48px}
+.public-head{background:linear-gradient(130deg,#173f34,#28634d);color:#fff;padding:26px;border-radius:20px;margin-bottom:18px}
+.public-head .eyebrow{color:#ddc994}.public-head h1{margin:5px 0 8px;font-size:clamp(25px,6vw,34px);letter-spacing:-.04em}.public-head p:last-child{color:#e0ece3;line-height:1.6;margin:0;font-size:14px}
+.public-card{background:#fff;border:1px solid #e1e9df;border-radius:18px;padding:22px;box-shadow:0 10px 30px rgba(23,63,52,.07)}
+.public-card h2{font-size:18px;margin:0 0 5px}.public-help{font-size:12px;color:#74847b;margin:0 0 18px;line-height:1.6}
+.public-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.public-grid .field.full{grid-column:1/-1}
+.public-status{padding:13px;border-radius:12px;background:#edf6ed;color:#245c42;font-size:13px;line-height:1.5;margin-top:14px}
+.public-status.error{background:#fff0ed;color:#9a3e36}
+.public-footer{text-align:center;color:#77877d;font-size:12px;padding:20px}
+.public-footer a{color:#17634f;font-weight:700}
+@media(max-width:560px){.public-wrap{padding:14px 12px 30px}.public-head{padding:21px 18px;border-radius:16px}.public-card{padding:17px 14px;border-radius:15px}.public-grid{grid-template-columns:1fr;gap:12px}.public-grid .field.full{grid-column:auto}.public-card .btn{min-height:48px}}
+</style>
+</head>
+<body>
+<main class="public-wrap">
+<header class="public-head">
+<p class="eyebrow">SAVIOUR AYUSH HOSPITAL</p>
+<h1>Request an appointment</h1>
+<p>Tell us your preferred treatment, branch and timing. Our reception team will contact you to confirm availability.</p>
+</header>
+<section class="public-card">
+<h2>Appointment request</h2>
+<p class="public-help">Submitting this form is a request only. Your appointment is confirmed after reception reviews availability and contacts you.</p>
+<form id="requestForm" class="public-grid">
+<div class="field"><label for="patientName">Patient name *</label><input id="patientName" name="patientName" required maxlength="90" autocomplete="name" placeholder="Your full name"></div>
+<div class="field"><label for="phone">Mobile number *</label><input id="phone" name="phone" required inputmode="tel" maxlength="20" autocomplete="tel" placeholder="10-digit mobile number"></div>
+<div class="field"><label for="treatment">Treatment / enquiry *</label><select id="treatment" name="treatment" required><option value="General enquiry" data-price="">General enquiry</option></select><small id="treatmentPrice" class="muted">Ask reception for current service pricing.</small></div>
+<div class="field"><label for="branch">Preferred branch *</label><select id="branch" name="branch" required><option value="">Loading branches…</option></select></div>
+<div class="field"><label for="preferredDate">Preferred date *</label><input id="preferredDate" name="preferredDate" type="date" required></div>
+<div class="field"><label for="preferredTime">Preferred time</label><input id="preferredTime" name="preferredTime" type="time"></div>
+<div class="field full"><label for="note">Anything reception should know? (optional)</label><textarea id="note" name="note" rows="3" maxlength="240" placeholder="Optional short note. Please don't include medical reports or sensitive details."></textarea></div>
+<div class="field full"><button id="submitRequest" class="btn btn-primary btn-block" type="submit">Submit appointment request</button></div>
+</form>
+<div id="status" class="hidden" role="status" aria-live="polite"></div>
+</section>
+<footer class="public-footer">Saviour Ayush Hospital · <a href="/">Staff login</a></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const today=new Date();const localDate=new Date(today.getTime()-today.getTimezoneOffset()*60000).toISOString().slice(0,10);
+$('preferredDate').min=localDate;$('preferredDate').value=localDate;
+async function api(url,options={}){const r=await fetch(url,{...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Could not complete your request.');return d;}
+(async()=>{try{const d=await api('/api/public/appointment-options');$('branch').innerHTML='<option value="">Select a branch</option>'+d.branches.map(b=>`<option>${String(b.name).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}</option>`).join('');$('treatment').innerHTML='<option value="General enquiry">General enquiry</option>'+d.treatments.map(t=>`<option value="${String(t.title).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}" data-price="${String(t.price||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}">${String(t.title).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}${t.price?' · '+String(t.price):''}</option>`).join('');}catch(e){$('branch').innerHTML='<option value="">Please contact reception</option>';showStatus(e.message,true);}})();
+$('treatment').addEventListener('change',()=>{const option=$('treatment').selectedOptions[0];$('treatmentPrice').textContent=option?.dataset.price?`Listed price: ${option.dataset.price} · final fee confirmed by reception`:'Ask reception for current service pricing.';});
+function showStatus(message,error=false){$('status').className='public-status'+(error?' error':'');$('status').textContent=message;}
+$('requestForm').addEventListener('submit',async e=>{e.preventDefault();const b=$('submitRequest');b.disabled=true;b.textContent='Submitting…';try{const payload=Object.fromEntries(new FormData(e.target));const d=await api('/api/public/appointment-requests',{method:'POST',body:JSON.stringify(payload)});showStatus(d.message+' Please keep your phone available.');e.target.reset();$('preferredDate').min=localDate;$('preferredDate').value=localDate;}catch(err){showStatus(err.message,true);}finally{b.disabled=false;b.textContent='Submit appointment request';}});
+</script>
+</body></html>

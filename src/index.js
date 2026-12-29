@@ -331,6 +331,52 @@ app.patch('/api/patient-profiles/:id/consent',auth,async(req,res)=>{
   res.json({ok:true,marketingConsent:!!consent});
 });
 
+
+// Public patient appointment-request experience. Requests are not confirmed until reception approves.
+app.get('/api/public/appointment-options',async(req,res)=>{
+  const [branchRow,treatmentRow]=await Promise.all([
+    env.DB.prepare("SELECT value FROM settings WHERE key='branches'").first(),
+    env.DB.prepare("SELECT value FROM settings WHERE key='treatments'").first()
+  ]);
+  let branches=DEFAULT_BRANCHES, treatments=DEFAULT_TREATMENTS;
+  try{if(branchRow)branches=JSON.parse(branchRow.value);}catch{}
+  try{if(treatmentRow){const parsed=JSON.parse(treatmentRow.value);if(Array.isArray(parsed))treatments=parsed;}}catch{}
+  res.json({branches:branches.filter(b=>b&&b.name).map(b=>({name:b.name})),treatments:treatments.filter(t=>t&&t.active!==false).map(t=>({title:t.title,category:t.category,price:t.offerPrice||t.price||t.actualPrice||''}))});
+});
+app.post('/api/public/appointment-requests',async(req,res)=>{
+  const b=req.body||{},name=clean(b.patientName,90),phone=clean(b.phone,20).replace(/[\s()-]/g,''),branch=clean(b.branch,70),treatment=clean(b.treatment||'General enquiry',100),date=validDate(b.preferredDate),time=clean(b.preferredTime,5),note=clean(b.note,240);
+  if(name.length<2||!/^\+?[0-9]{10,15}$/.test(phone)||!branch||!date)return res.status(400).json({error:'Please enter your name, valid mobile number, branch and preferred date.'});
+  if(date<indiaDate())return res.status(400).json({error:'Please choose today or a future date.'});
+  if(time&&!isValidTime(time))return res.status(400).json({error:'Please choose a valid preferred time.'});
+  const recent=await env.DB.prepare("SELECT COUNT(*) AS n FROM public_appointment_requests WHERE phone=? AND created_at>?").bind(phone,new Date(Date.now()-60*60*1000).toISOString()).first();
+  if((recent?.n||0)>=3)return res.status(429).json({error:'Too many requests from this number. Please contact reception directly.'});
+  const id=randomUUID(),now=nowISO();
+  await env.DB.prepare("INSERT INTO public_appointment_requests(id,patient_name,phone,treatment,branch,preferred_date,preferred_time,note,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+    .bind(id,name,phone,treatment,branch,date,time,note,'Pending',now,now).run();
+  scheduleHospitalWhatsAppAlert({event:'A new online appointment request was received',branch});
+  res.status(201).json({ok:true,requestId:id,message:'Your request has been received. Reception will contact you to confirm availability.'});
+});
+app.get('/api/public/appointment-requests',auth,admin,async(req,res)=>{
+  const rows=await env.DB.prepare("SELECT * FROM public_appointment_requests ORDER BY CASE status WHEN 'Pending' THEN 0 ELSE 1 END,created_at DESC LIMIT 200").all();
+  res.json({requests:rows.results});
+});
+app.patch('/api/public/appointment-requests/:id',auth,admin,async(req,res)=>{
+  const status=clean(req.body.status,20);
+  if(!['Confirmed','Declined'].includes(status))return res.status(400).json({error:'Choose Confirmed or Declined.'});
+  const r=await env.DB.prepare('SELECT * FROM public_appointment_requests WHERE id=?').bind(req.params.id).first();
+  if(!r)return res.status(404).json({error:'Request not found.'});
+  if(r.status!=='Pending')return res.status(409).json({error:'This request has already been reviewed.'});
+  if(status==='Confirmed'){
+    const id=randomUUID(),now=nowISO();
+    await env.DB.prepare("INSERT INTO appointments(id,profile_id,patient_name,phone,appointment_date,appointment_time,branch,status,note,created_by,created_by_name,created_at,updated_at) VALUES(?,NULL,?,?,?,?,?,'Confirmed',?,?,?,?,?)")
+      .bind(id,r.patient_name,r.phone,r.preferred_date,r.preferred_time,r.branch,`Online request: ${r.treatment}${r.note?' · '+r.note:''}`,req.user.id,req.user.display_name,now,now).run();
+  }
+  await env.DB.prepare('UPDATE public_appointment_requests SET status=?,updated_at=? WHERE id=?').bind(status,nowISO(),r.id).run();
+  await audit('public.appointment_request.reviewed','appointment_request',r.id,`Request ${status.toLowerCase()}`,req.user);
+  if(status==='Confirmed')scheduleHospitalWhatsAppAlert({event:'An online appointment request was confirmed by reception',branch:r.branch});
+  res.json({ok:true,status});
+});
+
 app.get('/api/appointments',auth,async(req,res)=>{
   const month=clean(req.query.month,7);let sql="SELECT * FROM appointments WHERE (profile_id IS NULL OR profile_id NOT IN (SELECT id FROM patient_profiles WHERE archived_at IS NOT NULL))",args=[];
   if(/^\d{4}-\d{2}$/.test(month)){sql+=' AND substr(appointment_date,1,7)=?';args.push(month);}
@@ -414,7 +460,7 @@ app.post('/api/media',auth,admin,async(req,res)=>{
 app.get('/api/media/:id/file',auth,admin,async(req,res)=>{if(!env.MEDIA)return res.status(503).json({error:'Media storage is not configured in this deployment.'});const row=await env.DB.prepare('SELECT * FROM media_assets WHERE id=?').bind(req.params.id).first();if(!row)return res.status(404).end();const obj=await env.MEDIA.get(row.object_key);if(!obj)return res.status(404).end();res.set('Content-Type',row.mime_type);res.set('Cache-Control','private, max-age=300');res.set('Content-Disposition',`inline; filename="${row.file_name.replace(/["\r\n]/g,'_')}"`);res.send(Buffer.from(await obj.arrayBuffer()));});
 app.delete('/api/media/:id',auth,admin,async(req,res)=>{const row=await env.DB.prepare('SELECT * FROM media_assets WHERE id=?').bind(req.params.id).first();if(!row)return res.status(404).json({error:'Media item not found.'});if(env.MEDIA)await env.MEDIA.delete(row.object_key);await env.DB.prepare('DELETE FROM media_assets WHERE id=?').bind(row.id).run();res.json({ok:true});});
 
-async function makeSnapshot(db){const names=['users','patients','patient_profiles','settings','messages','login_attempts','appointments','reception_tasks','campaigns','campaign_recipients','media_assets','audit_logs'];const data={version:2,createdAt:nowISO(),tables:{}};for(const name of names){const out=await db.prepare(`SELECT * FROM ${name}`).all();data.tables[name]=out.results;}return data;}
+async function makeSnapshot(db){const names=['users','patients','patient_profiles','settings','messages','login_attempts','appointments','public_appointment_requests','reception_tasks','campaigns','campaign_recipients','media_assets','audit_logs'];const data={version:2,createdAt:nowISO(),tables:{}};for(const name of names){const out=await db.prepare(`SELECT * FROM ${name}`).all();data.tables[name]=out.results;}return data;}
 app.get('/api/export/backup.json',auth,admin,async(req,res)=>{try{const snapshot=await makeSnapshot(env.DB);res.set('Content-Type','application/json');res.set('Content-Disposition','attachment; filename="saviour-ayush-cloudflare-snapshot.json"');res.send(JSON.stringify(snapshot));}catch(e){res.status(500).json({error:'Could not create a full database export.'});}});
 async function storeBackup(db,bucket){if(!bucket)throw new Error('Private R2 BACKUPS binding is not configured.');const snapshot=await makeSnapshot(db),day=nowISO().slice(0,10),key=`daily/${day}-${Date.now()}.json`;await bucket.put(key,JSON.stringify(snapshot),{httpMetadata:{contentType:'application/json'}});return {key,createdAt:snapshot.createdAt};}
 app.get('/api/backups',auth,admin,async(req,res)=>{if(!env.BACKUPS)return res.status(503).json({error:'Configure a private R2 bucket binding named BACKUPS to enable automatic backups.'});const out=await env.BACKUPS.list({prefix:'daily/',limit:100});res.json({backups:out.objects.map(o=>({key:o.key,size:o.size,uploaded:o.uploaded?.toISOString?.()||null})),truncated:out.truncated});});

@@ -44,7 +44,8 @@ async function start() {
   $('changePasswordForm').addEventListener('submit', changePassword);
   $('sideNav').addEventListener('click', navClick);
   $('bottomNav').addEventListener('click', navClick);
-  $('mobileMenuBtn').addEventListener('click', () => { const menu=$('mobileMenu'),open=!menu.classList.contains('open');menu.classList.toggle('open',open);menu.classList.toggle('hidden',!open); });
+  $('mobileMenuBtn').addEventListener('click', () => toggleMobileMenu());
+  $('mobileMenuBackdrop')?.addEventListener('click', () => toggleMobileMenu(false));
   $('mobileMenu').addEventListener('click', navClick);
   try {
     const status = await api('/api/status');
@@ -112,6 +113,14 @@ async function enterApp() {
   await showView('dashboard');
   if (state.user.mustChangePassword) $('passwordModal').classList.remove('hidden');
 }
+function toggleMobileMenu(force) {
+  const menu=$('mobileMenu'), backdrop=$('mobileMenuBackdrop');
+  const open=typeof force==='boolean'?force:!menu.classList.contains('open');
+  menu.classList.toggle('open',open);
+  menu.classList.toggle('hidden',!open);
+  backdrop?.classList.toggle('hidden',!open);
+  $('mobileMenuBtn')?.setAttribute('aria-expanded',String(open));
+}
 function buildMobileMenu() {
   const nav = [ ['dashboard','Dashboard'], ['add','Add patient'], ['connect','Patients'], ['patients','Visit register'], ['followups','Follow-ups'], ['calendar','Appointments & calendar'], ['treatments','Treatments & services'], ['diary','Reception diary'], ['messages','WhatsApp messages'] ];
   if (state.user.role === 'admin') nav.push(['campaigns','Campaigns'], ['media','Media library'], ['reports','Reports'], ['settings','Administration & settings']);
@@ -142,8 +151,7 @@ function navClick(event) {
   if (!btn) return;
   const view = btn.dataset.view;
   if (state.user.role !== 'admin' && ['settings','campaigns','media','reports'].includes(view)) return;
-  $('mobileMenu').classList.remove('open');
-  $('mobileMenu').classList.add('hidden');
+  toggleMobileMenu(false);
   showView(view);
 }
 async function showView(view) {
@@ -564,7 +572,8 @@ async function renderCalendar(root){
     <div class="field full hidden" id="calendarProfileWrap"><label for="calendarProfileMatch">Matching patient profiles</label><select id="calendarProfileMatch" class="search-input"></select><p class="helper">Choose the correct person if this number is shared by family members.</p></div>
     <div class="field"><label>Date</label><input name="appointmentDate" type="date" required value="${today()}"></div><div class="field"><label>Time</label><input name="appointmentTime" type="time"></div>
     <div class="field"><label>Branch</label><select name="branch">${state.branches.map(b=>`<option value="${esc(b.name)}">${esc(b.name)}</option>`).join('')}</select></div><div class="field"><label>Reception note</label><input name="note" maxlength="240"></div>
-    <div class="field full"><button class="btn btn-primary" type="submit">＋ Save appointment</button></div></form></section>`;
+    <div class="field full"><button class="btn btn-primary" type="submit">＋ Save appointment</button></div></form></section>
+  ${state.user.role==='admin'?'<section class="panel"><div class="panel-head"><div><h2>Online appointment requests</h2><p>Review patient requests before confirming a booking.</p></div><button class="btn btn-outline btn-small" id="refreshPublicRequests" type="button">Refresh</button></div><div id="publicRequestList" class="event-list">Loading requests…</div></section>':''}`;
   async function load(){
     const m=$('calendarMonth').value||month;
     try{
@@ -578,6 +587,25 @@ async function renderCalendar(root){
     }catch(e){$('calendarEvents').textContent=e.message;}
   }
   $('calendarMonth').addEventListener('change',load);await load();
+  if(state.user.role==='admin'){
+    const list=$('publicRequestList');
+    async function loadPublicRequests(){
+      try{
+        const data=await api('/api/public/appointment-requests');
+        list.innerHTML=data.requests.length?data.requests.map(r=>`<div class="event-row"><span class="event-date">${fmtDate(r.preferred_date)}</span><div class="event-main"><strong>${esc(r.patient_name)}</strong><small>${esc(r.phone)} · ${esc(r.treatment)} · ${esc(r.branch)}${r.preferred_time?' · '+esc(r.preferred_time):''}</small><small>Status: ${esc(r.status)}</small></div>${r.status==='Pending'?`<div class="patient-actions"><button class="btn btn-primary btn-small" data-public-request="${esc(r.id)}" data-request-status="Confirmed">Confirm</button><button class="btn btn-outline btn-small" data-public-request="${esc(r.id)}" data-request-status="Declined">Decline</button></div>`:''}</div>`).join(''):emptyState('No online requests','New patient requests will appear here.');
+      }catch(e){list.textContent=e.message;}
+    }
+    await loadPublicRequests();
+    $('refreshPublicRequests')?.addEventListener('click',loadPublicRequests);
+    list?.addEventListener('click',async e=>{
+      const b=e.target.closest('[data-public-request]');if(!b)return;
+      const status=b.dataset.requestStatus;
+      if(status==='Confirmed'&&!confirm('Confirm this request and add it to the appointment calendar?'))return;
+      b.disabled=true;
+      try{await api(`/api/public/appointment-requests/${encodeURIComponent(b.dataset.publicRequest)}`,{method:'PATCH',body:JSON.stringify({status})});toast(status==='Confirmed'?'Appointment confirmed and added to calendar.':'Request declined.');await Promise.all([loadPublicRequests(),load()]);}
+      catch(err){toast(err.message,true);b.disabled=false;}
+    });
+  }
   $('calendarEvents').addEventListener('click',e=>{const b=e.target.closest('[data-calendar-wa]');if(!b)return;const kind=b.dataset.calendarKind,name=b.dataset.calendarName,date=b.dataset.calendarDate,time=b.dataset.calendarTime,branch=b.dataset.calendarBranch,template=state.messages.find(m=>kind==='Appointment'?m.title.toLowerCase().includes('appointment'):m.title.toLowerCase().includes('follow'));openMessageComposer({patientName:name,phone:b.dataset.calendarWa,appointmentDate:date,appointmentTime:time,branch},template?._id);});
   $('calendarEvents').addEventListener('change',async e=>{const select=e.target.closest('[data-appointment-status]');if(!select)return;try{await api(`/api/appointments/${encodeURIComponent(select.dataset.appointmentStatus)}`,{method:'PATCH',body:JSON.stringify({status:select.value})});toast('Appointment status updated.');await load();}catch(err){toast(err.message,true);await load();}});
   let profileTimer;
