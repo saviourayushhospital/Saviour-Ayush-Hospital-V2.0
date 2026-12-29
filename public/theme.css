@@ -384,3 +384,76 @@ body { overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior-y:
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior:auto; }
 }
+
+
+/* Scroll reliability fix: keep one document-level vertical scroll surface.
+   Nested scroll regions previously trapped wheel gestures on some desktop layouts. */
+html {
+  height: auto;
+  min-height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+body {
+  height: auto;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow: visible;
+  overscroll-behavior-y: auto;
+}
+.app-shell {
+  height: auto;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow: visible;
+}
+.main-column {
+  height: auto;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow: visible;
+}
+.main-content {
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+}
+/* Let wheel input reach the document when the sidebar itself has no more to scroll. */
+.sidebar {
+  overscroll-behavior-y: auto;
+}
+/* Keep horizontal data-table scrolling local without trapping vertical wheel input. */
+.table-wrap {
+  overscroll-behavior-y: auto;
+}
+
+@media (max-width: 760px) {
+  html, body {
+    height: auto;
+    min-height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  body { min-height: 100vh; min-height: 100dvh; }
+  .app-shell {
+    display: block;
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+  .main-column {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+  .main-content {
+    flex: 1 0 auto;
+    overflow: visible;
+    padding-bottom: calc(100px + env(safe-area-inset-bottom));
+  }
+}

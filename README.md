@@ -221,3 +221,8 @@ This performs JavaScript syntax checks and runs the included domain unit tests. 
 - [ ] Review WhatsApp templates and test the handoff only with a number controlled by the hospital.
 - [ ] Download a full backup and confirm that it is stored privately.
 - [ ] Test restore procedures before relying on the backup process.
+
+
+## Scroll behaviour update
+
+The desktop and mobile layouts use the document as the primary vertical scroll surface. Nested sidebar/table regions no longer contain vertical wheel gestures, and the service-worker cache name has been bumped so updated styles are fetched after deployment. After deploying, reload the app with `Ctrl + Shift + R`; if an installed PWA still shows the old layout, close it fully and reopen it after the service worker updates.
