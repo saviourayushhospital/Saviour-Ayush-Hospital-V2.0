@@ -168,6 +168,8 @@ async function showView(view) {
     if (view === 'reports') await renderReports(root);
     if (view === 'settings') await renderSettings(root);
     root.focus({ preventScroll:true });
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top:0, behavior:reduceMotion ? 'auto' : 'smooth' });
   } catch (err) { root.innerHTML = `<div class="notice warning">${esc(err.message)}</div>`; }
 }
 
@@ -414,7 +416,7 @@ function setCurrentPatients(list) { currentPatients = list || []; }
 
 function renderMessages(root) {
   root.innerHTML = `<div class="page-heading"><div><p class="eyebrow">MESSAGE LIBRARY</p><h1>WhatsApp messages</h1><p>Choose a template, personalise it and review it before opening WhatsApp.</p></div>${state.user.role==='admin'?'<button class="btn btn-primary" id="addMessageTemplate">＋ Add template</button>':''}</div>
-  <div class="notice">Messages are not sent automatically. The app opens WhatsApp with your edited text; reception staff review it and tap Send.</div>
+  <div class="notice">Patient-facing messages are prepared for staff review and sending. Separate internal reception alerts can be sent automatically when the official Meta WhatsApp connection is configured in Administration &amp; settings.</div>
   <section class="panel"><div class="panel-head"><div><h2>Saved templates</h2><p>${state.messages.length} active templates · Available to the reception team</p></div></div>
     ${state.messages.map(m=>`<article class="message-row"><div class="message-content"><strong>${esc(m.title)}</strong><p>${esc(m.body)}</p></div><div class="patient-actions"><button class="btn btn-outline btn-small" data-preview-message="${esc(m._id)}">Preview</button>${state.user.role==='admin'?`<button class="btn btn-outline btn-small" data-edit-message="${esc(m._id)}">Edit</button><button class="btn btn-outline btn-small" data-duplicate-message="${esc(m._id)}">Duplicate</button><button class="btn btn-danger btn-small" data-archive-message="${esc(m._id)}">Archive</button>`:''}</div></article>`).join('')||emptyState('No active templates','Add a message template to get started.')}
   </section>`;
@@ -613,17 +615,32 @@ async function renderReports(root){const d=await api('/api/reports');const max=M
 
 
 async function renderSettings(root) {
-  const [branchData, staffData] = await Promise.all([api('/api/branches'), api('/api/staff')]);
+  const [branchData, staffData, whatsappStatus] = await Promise.all([api('/api/branches'), api('/api/staff'), api('/api/admin/whatsapp/status')]);
   state.branches = branchData.branches;
   root.innerHTML = `<div class="page-heading"><div><p class="eyebrow">ADMINISTRATION</p><h1>Settings</h1><p>Manage branch information and staff access.</p></div></div>
     <div class="notice warning">Use the exact branch address and Google Maps share link. These details can appear in WhatsApp direction messages. Do not enter real patient information in screenshots or public places.</div>
     <section class="panel"><div class="panel-head"><div><h2>Hospital branches</h2><p>These names appear in the patient registration form.</p></div></div><form id="branchesForm" class="form-grid">${state.branches.map((b,i)=>`<div class="field full"><label>Branch ${i+1} name</label><input name="name" data-branch-index="${i}" value="${esc(b.name)}" required maxlength="70"></div><div class="field"><label>Full address</label><input name="address" data-branch-index="${i}" value="${esc(b.address)}" maxlength="180" placeholder="Street, area, city, PIN"></div><div class="field"><label>Google Maps directions link</label><input name="mapLink" data-branch-index="${i}" value="${esc(b.mapLink)}" maxlength="300" placeholder="https://maps.app.goo.gl/…"></div><div class="field"><label>Google review link</label><input name="reviewLink" data-branch-index="${i}" value="${esc(b.reviewLink||'')}" maxlength="300" placeholder="https://g.page/r/…/review"></div><div class="field"><label>Reception phone</label><input name="phone" data-branch-index="${i}" value="${esc(b.phone)}" maxlength="20" placeholder="Phone number"></div><div class="field full"><div class="divider"></div></div>`).join('')}<div class="field full"><button type="submit" class="btn btn-primary">Save branch details</button></div></form></section>
+    <section class="panel"><div class="panel-head"><div><h2>Hospital WhatsApp alerts</h2><p>Send an automatic internal alert when reception records a new enquiry, visit or appointment.</p></div><span class="pill ${whatsappStatus.configured?'completed':'pending'}">${whatsappStatus.configured?'Connected':'Not connected'}</span></div>
+      <div class="notice ${whatsappStatus.configured?'':'warning'}">${whatsappStatus.configured?`Alerts are configured for ${esc(whatsappStatus.recipient||'the saved reception number')}. A test sends the approved template to that number.`:'To enable alerts, configure the Meta WhatsApp Cloud API secrets in Cloudflare. No automatic messages are sent until every required setting is valid.'}</div>
+      <div class="event-row"><div><strong>Alert template</strong><small>${esc(whatsappStatus.templateName)} · ${esc(whatsappStatus.languageCode)}</small></div><span>${whatsappStatus.configured?'Ready':'Needs setup'}</span></div>
+      <div class="event-row"><div><strong>Patient privacy</strong><small>Alerts contain the event type and branch only—not patient names, phone numbers or clinical details.</small></div></div>
+      <div class="form-actions"><button type="button" class="btn btn-secondary" id="testWhatsAppAlert" ${whatsappStatus.configured?'':'disabled'}>Send test alert</button></div>
+      <p class="helper">A successful API response means Meta accepted the alert request; it does not by itself confirm delivery. The destination should be a staff/reception WhatsApp number, preferably different from the API sender number.</p>
+    </section>
     <section class="panel"><div class="panel-head"><div><h2>Staff accounts</h2><p>Create separate logins for your aunty and sister. Never share one login.</p></div></div><form id="staffForm" class="form-grid"><div class="field"><label for="staffName">Staff member name</label><input id="staffName" required maxlength="60" placeholder="e.g. Reception Staff"></div><div class="field"><label for="staffUsername">Username</label><input id="staffUsername" required maxlength="40" placeholder="e.g. reception1"></div><div class="field full"><label for="staffPassword">Temporary password (12+ characters)</label><input id="staffPassword" type="password" required minlength="12" autocomplete="new-password"></div><div class="field full"><button type="submit" class="btn btn-primary">＋ Create staff login</button></div></form><div class="divider"></div><div id="staffList">${staffData.users.map(u => `<div class="staff-row"><div><strong>${esc(u.displayName)} ${u.role==='admin'?'(Admin)':''}</strong><small>@${esc(u.username)} · ${u.active?'Active':'Disabled'}</small></div>${u.role==='staff'?`<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-outline btn-small" data-reset-staff="${esc(u._id)}">Reset password</button><button class="btn ${u.active?'btn-outline':'btn-secondary'} btn-small" data-toggle-staff="${esc(u._id)}" data-active="${u.active}">${u.active?'Disable':'Enable'}</button></div>`:''}</div>`).join('')}</div></section>
     <section class="panel"><div class="panel-head"><div><h2>Data export</h2><p>Download a CSV copy of the patient register for your own backup.</p></div></div><div class="form-actions"><a class="btn btn-outline" href="/api/export.csv">⬇ Download patient CSV</a><a class="btn btn-primary" href="/api/export/backup.json">⬇ Download full JSON backup</a></div><p class="helper">Keep the JSON backup private. It contains patient contact data and password hashes.</p></section>
     <section class="panel"><div class="panel-head"><div><h2>Backup status</h2><p>Manual backup is available without adding a payment card.</p></div></div><div class="notice warning">Automatic cloud backups are not enabled because this Cloudflare deployment has no R2 storage connected. Use the full JSON backup above regularly and keep it in a private, secure location.</div></section>
     <section class="panel"><div class="panel-head"><div><h2>Activity history</h2><p>Recent administrative actions, not clinical records.</p></div></div><div id="auditList" class="event-list">Loading activity…</div></section>`;
   $('branchesForm').addEventListener('submit', saveBranches);
   $('staffForm').addEventListener('submit', createStaff);
+  $('testWhatsAppAlert')?.addEventListener('click', async () => {
+    const button=$('testWhatsAppAlert');setBusy(button,true,'Sending test…');
+    try {
+      const result=await api('/api/admin/whatsapp/test',{method:'POST',body:'{}'});
+      toast(result.accepted?'Meta accepted the test alert request. Check the reception WhatsApp.':'Test alert was not accepted.',!result.accepted);
+    } catch(error) { toast(error.message,true); }
+    finally { setBusy(button,false); }
+  });
   root.querySelectorAll('[data-toggle-staff]').forEach(btn => btn.addEventListener('click', async () => {
     try { const active = btn.dataset.active !== 'true'; await api(`/api/staff/${btn.dataset.toggleStaff}/active`,{method:'PATCH',body:JSON.stringify({active})}); toast(active?'Staff account enabled.':'Staff account disabled.'); await showView('settings'); }
     catch(err){toast(err.message,true);}

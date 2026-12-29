@@ -9,7 +9,7 @@
     "start:koyeb": "node koyeb/server.js",
     "db:create": "wrangler d1 create saviour-reception-db-v2",
     "db:init:remote": "wrangler d1 execute saviour-reception-db-v2 --remote --file=./schema.sql",
-    "check": "node --check src/index.js && node --check src/domain.js && node --check public/app.js && node --check public/sw.js && node --check koyeb/server.js && node --check koyeb/import-d1-snapshot.mjs && node --check scripts/restore-d1-backup.mjs && node --test tests/*.test.js"
+    "check": "node --check src/index.js && node --check src/domain.js && node --check src/whatsapp.js && node --check public/app.js && node --check public/sw.js && node --check koyeb/server.js && node --check koyeb/import-d1-snapshot.mjs && node --check scripts/restore-d1-backup.mjs && node --test tests/*.test.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.750.0",

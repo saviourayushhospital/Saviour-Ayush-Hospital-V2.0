@@ -1,11 +1,12 @@
 import express from 'express';
 import { httpServerHandler } from 'cloudflare:node';
-import { env } from 'cloudflare:workers';
+import { env, waitUntil } from 'cloudflare:workers';
 import { Buffer } from 'node:buffer';
 import jwt from 'jsonwebtoken';
 import cookieParser from 'cookie-parser';
 import { randomUUID, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { normalizePhone, isValidTime, isAppointmentStatus, isValidDateOnly } from './domain.js';
+import { getWhatsAppAlertConfig, sendHospitalWhatsAppAlert } from './whatsapp.js';
 
 const app = express();
 const APP_NAME = 'Saviour Ayush Hospital Operations';
@@ -85,6 +86,15 @@ function setCookie(res,u){res.cookie(COOKIE,tokenFor(u),{httpOnly:true,secure:tr
 function clearCookie(res){res.clearCookie(COOKIE,{httpOnly:true,secure:true,sameSite:'strict',path:'/'});}
 async function auth(req,res,next){try{const t=req.cookies?.[COOKIE];if(!t)return res.status(401).json({error:'Please sign in.'});const p=jwt.verify(t,env.JWT_SECRET,{issuer:'saviour-ayush-reception'});const u=await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(p.sub).first();if(!u||!u.active)return res.status(401).json({error:'Your account is inactive. Contact the administrator.'});if((p.sv||0)!==u.session_version)return res.status(401).json({error:'Your login has changed. Please sign in again.'});req.user=u;next();}catch{return res.status(401).json({error:'Your session expired. Please sign in again.'});}}
 const admin=(req,res,next)=>req.user?.role==='admin'?next():res.status(403).json({error:'Administrator access required.'});
+
+function scheduleHospitalWhatsAppAlert({ event, branch }) {
+  const config = getWhatsAppAlertConfig(env);
+  if (!config.configured) return;
+  const task = sendHospitalWhatsAppAlert(env, { event, branch })
+    .then(result => console.log('WHATSAPP_HOSPITAL_ALERT_ACCEPTED', result.messageId || 'accepted'))
+    .catch(error => console.error('WHATSAPP_HOSPITAL_ALERT_FAILED', error.code || 'SEND_FAILED', error.message));
+  waitUntil(task);
+}
 function patientRow(r){return {_id:r.id,id:r.id,patientName:r.patient_name,phone:r.phone,visitDate:r.visit_date,purpose:r.purpose,branch:r.branch,patientLocation:r.patient_location||'',appointmentDate:r.appointment_date,followUpDate:r.follow_up_date,followUpStatus:r.follow_up_status,shortNote:r.short_note||'',createdBy:r.created_by,createdByName:r.created_by_name,createdAt:r.created_at,archivedAt:r.archived_at||null};}
 async function recordAttempt(ip){const now=Date.now();const row=await env.DB.prepare('SELECT attempts,window_start FROM login_attempts WHERE ip=?').bind(ip).first();if(!row||now-row.window_start>900000){await env.DB.prepare('INSERT OR REPLACE INTO login_attempts(ip,attempts,window_start) VALUES(?,?,?)').bind(ip,1,now).run();return false;}if(row.attempts>=8)return true;await env.DB.prepare('UPDATE login_attempts SET attempts=attempts+1 WHERE ip=?').bind(ip).run();return false;}
 app.get('/api/status',async(req,res)=>{const row=await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first();res.json({appName:APP_NAME,setupRequired:row.n===0});});
@@ -106,6 +116,21 @@ app.get('/api/owner/overview',auth,admin,async(req,res)=>{
   ]);
   res.json({date:day,todayAppointments:todayAppointments.n||0,upcomingAppointments:upcomingAppointments.n||0,newProfiles:newProfiles.n||0,openTasks:openTasks.n||0,branchActivity:branchActivity.results,appointmentStates:appointmentStates.results});
 });
+app.get('/api/admin/whatsapp/status',auth,admin,async(req,res)=>{
+  const config=getWhatsAppAlertConfig(env);
+  const maskedRecipient=config.recipient?`••••••${config.recipient.slice(-4)}`:null;
+  res.json({configured:config.configured,recipient:maskedRecipient,templateName:config.templateName,languageCode:config.languageCode,missingFields:config.missingFields});
+});
+app.post('/api/admin/whatsapp/test',auth,admin,async(req,res)=>{
+  try {
+    const result=await sendHospitalWhatsAppAlert(env,{event:'Test alert from the reception system',branch:'Configuration test'});
+    res.json({ok:true,accepted:result.accepted,messageId:result.messageId});
+  } catch(error) {
+    const status=error.code==='WHATSAPP_NOT_CONFIGURED'?409:502;
+    res.status(status).json({error:error.message||'WhatsApp test alert failed.'});
+  }
+});
+
 app.get('/api/patients',auth,async(req,res)=>{
   const q=clean(req.query.q,100),branch=clean(req.query.branch,70),follow=req.query.followUp==='pending',archived=req.query.archived==='1';
   if(archived&&req.user.role!=='admin')return res.status(403).json({error:'Administrator access required to view archived records.'});
@@ -154,6 +179,10 @@ app.post('/api/patients',auth,async(req,res)=>{
     if(appt)writes.push(env.DB.prepare('INSERT INTO appointments(id,profile_id,patient_name,phone,appointment_date,appointment_time,branch,status,note,created_by,created_by_name,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(randomUUID(),profileId,name,phone,appt,appointmentTime,branch,'Scheduled','',req.user.id,req.user.display_name,created,created));
     await env.DB.batch(writes);
     await audit('patient.visit.created','visit',id,`Patient visit registered at ${branch}`,req.user);
+    scheduleHospitalWhatsAppAlert({
+      event: appt ? 'A new patient visit and appointment were recorded' : `A new ${purpose.toLowerCase()} was recorded`,
+      branch
+    });
     const row=await env.DB.prepare('SELECT * FROM patients WHERE id=?').bind(id).first();
     res.status(201).json({patient:patientRow(row),profileId});
   } catch(e){console.error('PATIENT_CREATE',e?.message||String(e));res.status(500).json({error:'Could not save this visit. No partial patient record should be created. Check Worker logs for the database error.'});}
@@ -322,6 +351,7 @@ app.post('/api/appointments',auth,async(req,res)=>{
   const id=randomUUID(),now=nowISO(),status='Scheduled';
   await env.DB.prepare('INSERT INTO appointments(id,profile_id,patient_name,phone,appointment_date,appointment_time,branch,status,note,created_by,created_by_name,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id,profileId,name,phone,date,time,branch,status,clean(b.note,240),req.user.id,req.user.display_name,now,now).run();
   await audit('appointment.created','appointment',id,'Appointment scheduled',req.user);
+  scheduleHospitalWhatsAppAlert({event:'A new appointment was scheduled',branch});
   res.status(201).json({appointment:{id,profileId,patientName:name,phone,appointmentDate:date,appointmentTime:time,branch,status}});
 });
 app.patch('/api/appointments/:id',auth,async(req,res)=>{

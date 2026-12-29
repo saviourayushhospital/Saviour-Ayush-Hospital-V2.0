@@ -1,6 +1,6 @@
 # Primary Cloudflare Worker configuration. Preserve the existing D1 binding and database ID.
 # Keep this deployment name and D1 identity unchanged when updating the connected production project.
-name = "hospital"
+name = "saviour-ayush-hospital-v2-0"
 main = "src/index.js"
 compatibility_date = "2026-12-23"
 compatibility_flags = ["nodejs_compat"]

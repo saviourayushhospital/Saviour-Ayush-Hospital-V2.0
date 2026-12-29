@@ -1,4 +1,4 @@
-const CACHE_NAME = 'saviour-ayush-shell';
+const CACHE_NAME = 'saviour-ayush-shell-mobile-whatsapp-1';
 const SHELL = ['/', '/styles.css', '/theme.css', '/app.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -20,7 +20,7 @@ Each person has a separate patient profile. A shared family phone number can be 
 
 ### Communication centre
 
-WhatsApp messages use editable templates and patient/branch placeholders. The application opens WhatsApp with a prepared message; staff must review it and press **Send** in WhatsApp. The application does not claim delivery and does not send messages automatically.
+WhatsApp messages use editable templates and patient/branch placeholders. Patient-facing template messages continue to use a staff-reviewed WhatsApp handoff. Separately, the Cloudflare deployment supports optional official Meta Cloud API alerts to a staff/reception destination when a new enquiry/visit or appointment is saved. These internal alerts contain only the event type and branch—not patient identifiers or clinical details. Configure them only after setting up a Meta WhatsApp Business sender, an approved template and encrypted Worker secrets. See `WHATSAPP-INTERNAL-ALERTS.md`.
 
 Marketing campaigns only include active profiles with recorded marketing consent. Service-related messages and promotional consent should remain separate.
 
@@ -191,7 +191,7 @@ The numbered files in `migrations/` are historical database migrations retained 
 
 ## What the application does not do
 
-- It does not automatically send WhatsApp messages or confirm their delivery.
+- Patient-facing templates still require staff review and manual sending. Optional internal reception alerts can use the official Meta WhatsApp Cloud API when configured; the app does not claim delivery from an API acceptance response.
 - It does not provide a medical record, prescription, clinical decision or treatment recommendation system.
 - It does not include payment collection, billing or accounting. Visit counts must not be interpreted as revenue.
 - It does not synchronise the Cloudflare and MongoDB deployments.
